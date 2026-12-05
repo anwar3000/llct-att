@@ -357,8 +357,11 @@ async function tick() {
     await pushLocation(p, true, S.open.siteName);
     const site = S.sites.find((x) => x.id === S.open.siteId);
     if (site) {
-      const d = distance(p.lat, p.lng, site.lat, site.lng);
-      if (d > site.radius + tolerance(p.accuracy) && Date.now() - S.lastAlertAt > 3600000) {
+      // Checked in away from the pin (with a reason): watch around the check-in point instead.
+      const away = S.open.inOutside && S.open.inLat != null;
+      const d = away ? distance(p.lat, p.lng, S.open.inLat, S.open.inLng) : distance(p.lat, p.lng, site.lat, site.lng);
+      const r = away ? Math.max(300, site.radius) : site.radius;
+      if (d > r + tolerance(p.accuracy) && Date.now() - S.lastAlertAt > 3600000) {
         S.lastAlertAt = Date.now();
         await addDoc(C('alerts'), {
           employeeId: S.me.id, employeeName: S.me.name, siteId: S.open.siteId, siteName: S.open.siteName, sessionId: S.open.id,
@@ -574,6 +577,33 @@ function drawTrips(main) {
   main.querySelector('#pay-add')?.addEventListener('click', () => paymentDialog(null));
   main.querySelectorAll('[data-pay]').forEach((r) => { r.onclick = () => paymentDialog(S.payments.find((x) => x.id === r.dataset.pay)); });
   wireTripCost(main);
+}
+
+/** Away from the site pin: check in anyway with a reason; within 2 km offer "the site pin is wrong". */
+function outsideDialog(site, d, acc) {
+  const near = d <= 2000;
+  return new Promise((res) => {
+    modal({
+      title: `${fmtDist(d)} from ${site.name}`,
+      body: `<div class="small" style="margin-bottom:10px">Your GPS shows you outside the site area (${Math.round(site.radius)} m, GPS ±${Math.round(acc)} m). You can still check in — write the reason. Management will see it.${near ? '' : '<br><br><b>More than 2 km away:</b> the check-in will be marked as far from the site.'}</div>
+        <label class="f"><span>Reason *</span><textarea id="od-r" rows="2" placeholder="e.g. I am at the site — the pin is wrong / other gate"></textarea></label>
+        <label class="row" style="gap:8px;margin-top:8px"><input type="checkbox" id="od-pin" ${near ? 'checked' : ''}> <span class="small">I am at the site — the site location (pin) is wrong. The office can move it to here.</span></label>
+        <div class="error" id="od-err"></div>`,
+      foot: '<button class="st-btn" data-no>Cancel</button><button class="st-btn primary" data-yes style="flex:1">CHECK IN</button>',
+      onMount: (el, close) => {
+        let done = false;
+        const finish = (v) => { if (!done) { done = true; close(); res(v); } };
+        el.querySelector('[data-no]').onclick = () => finish(null);
+        el.querySelector('[data-yes]').onclick = () => {
+          const r = el.querySelector('#od-r').value.trim();
+          if (r.length < 3) { el.querySelector('#od-err').textContent = 'Write the reason.'; return; }
+          finish({ reason: r, pin: el.querySelector('#od-pin').checked });
+        };
+        setTimeout(() => el.querySelector('#od-r')?.focus(), 50);
+      },
+      onClose: () => { if (!done) { done = true; res(null); } },
+    });
+  });
 }
 
 /** Driver adds a missing payment or changes one — saved as an exception with his reason until admin accepts it. */
@@ -911,9 +941,11 @@ async function checkIn(preselected = null) {
     if (site === 'new') { site = await createSiteHere(p); if (!site) return; }
   }
   const d = distance(p.lat, p.lng, site.lat, site.lng);
+  // Outside the site area: never blocked — write the reason (and report a wrong site pin).
+  let outside = null;
   if (d > site.radius + tol) {
-    await alertBox('Outside the site area', `You are ${fmtDist(d)} from ${site.name}.\nCheck-in is allowed only within ${Math.round(site.radius)} m of the site.\n\nMove closer and try again. (GPS accuracy now: ±${Math.round(p.accuracy)} m)`);
-    return;
+    outside = await outsideDialog(site, d, p.accuracy);
+    if (!outside) return;
   }
   busy('Checking in…');
   let ref;
@@ -922,7 +954,8 @@ async function checkIn(preselected = null) {
     ref = await addDoc(C('attendance'), {
       employeeId: S.me.id, employeeName: S.me.name, siteId: site.id, siteName: site.name, date: dateKey(now), month: monthKey(now),
       checkIn: Timestamp.fromDate(now), checkInServer: serverTimestamp(), tz: tzNow(), tzName: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
-      inLat: p.lat, inLng: p.lng, inAccuracy: p.accuracy, inDistance: d, inOutside: d > site.radius, mocked: false, status: 'open', note: '', platform: 'web',
+      inLat: p.lat, inLng: p.lng, inAccuracy: p.accuracy, inDistance: d, inOutside: d > site.radius, mocked: false, status: 'open', note: outside?.reason || '', platform: 'web',
+      ...(outside ? { outsideReason: outside.reason, ...(outside.pin ? { pinRequest: true } : {}) } : {}),
       ...(S.gate?.mark ? { violationMark: true, violationNote: `${S.gate.lastCount} GPS violations on ${S.gate.lastDate}` } : {}),
     });
     await pushLocation(p, true, site.name).catch(() => {});

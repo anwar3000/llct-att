@@ -220,7 +220,10 @@ void showSessionSheet(BuildContext context, AttendanceSession s, AdminLive live)
           ],
           const Divider(),
           InfoRow(Icons.timer_outlined, 'Duration', fmtDuration(s.worked())),
-          if (s.note.isNotEmpty) InfoRow(Icons.notes, 'Note', s.note),
+          if (s.outsideReason.isNotEmpty)
+            InfoRow(Icons.wrong_location_outlined, 'Outside reason', '${s.outsideReason}${s.pinRequest ? ' (says the site pin is wrong)' : ''}')
+          else if (s.note.isNotEmpty)
+            InfoRow(Icons.notes, 'Note', s.note),
           if (s.flagged) ...[
             const SizedBox(height: 8),
             Wrap(spacing: 6, children: [

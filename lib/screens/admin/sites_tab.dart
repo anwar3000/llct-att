@@ -85,10 +85,11 @@ class _SitesList extends StatelessWidget {
           }
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-            itemCount: sites.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemCount: sites.length + 1,
+            separatorBuilder: (_, i) => SizedBox(height: i == 0 ? 0 : 10),
             itemBuilder: (context, i) {
-              final s = sites[i];
+              if (i == 0) return _PinRequests(live: live);
+              final s = sites[i - 1];
               final onSite = live.open.where((x) => x.siteId == s.id).toList();
               final today = live.today.where((x) => x.siteId == s.id);
               final extOn = live.externalOnSite.where((e) => e.siteId == s.id).toList();
@@ -636,5 +637,102 @@ class _UpdatesFeedState extends State<_UpdatesFeed> with AutomaticKeepAliveClien
         ),
       ),
     ]);
+  }
+}
+
+/// "Site location may be wrong": staff checked in outside the area and said they were at the site.
+/// Move the pin to where they checked in, or keep it.
+class _PinRequests extends StatelessWidget {
+  final AdminLive live;
+  const _PinRequests({required this.live});
+
+  static double _med(List<double> v) => (List.of(v)..sort())[v.length ~/ 2];
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<AttendanceSession>>(
+      stream: Db.pinRequests(),
+      builder: (context, snap) {
+        final reqs = snap.data ?? const <AttendanceSession>[];
+        final bySite = <String, List<AttendanceSession>>{};
+        for (final r in reqs) {
+          bySite.putIfAbsent(r.siteId, () => []).add(r);
+        }
+        final rows = [
+          for (final e in bySite.entries)
+            if (live.sites.any((s) => s.id == e.key))
+              (
+                site: live.sites.firstWhere((s) => s.id == e.key),
+                ss: e.value,
+                lat: _med(e.value.map((s) => s.inLat!).toList()),
+                lng: _med(e.value.map((s) => s.inLng!).toList()),
+                dist: _med(e.value.map((s) => s.inDistance ?? 0).toList()),
+              )
+        ];
+        if (rows.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Card(
+            color: const Color(0xFFFFF8EC),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Row(children: [
+                  Icon(Icons.wrong_location_outlined, color: AppColors.warning),
+                  SizedBox(width: 8),
+                  Expanded(child: Text('Site location may be wrong', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+                ]),
+                const Text('Staff checked in outside the area and said they were at the site.',
+                    style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                for (final r in rows) ...[
+                  const Divider(height: 18),
+                  Text(r.site.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                  Text(
+                      '${r.ss.length} check-in${r.ss.length == 1 ? '' : 's'} about ${r.dist.round()} m from the pin · by ${r.ss.map((s) => s.employeeName).toSet().join(', ')}',
+                      style: const TextStyle(fontSize: 12.5)),
+                  for (final s in r.ss.take(3))
+                    Text('“${s.outsideReason.isEmpty ? s.note : s.outsideReason}”',
+                        maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xFFA8640F))),
+                  const SizedBox(height: 6),
+                  Row(children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () async {
+                          try {
+                            await Db.keepSitePin(r.ss);
+                          } catch (e) {
+                            if (context.mounted) showSnack(context, 'Could not save: $e', error: true);
+                          }
+                        },
+                        child: const Text('Keep pin'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          final ok = await confirm(context, 'Move site pin?',
+                              "Move ${r.site.name}'s location to where staff checked in (about ${r.dist.round()} m from the current pin)? Check-ins will then be measured from the new place.",
+                              ok: 'Move pin');
+                          if (!ok || !context.mounted) return;
+                          try {
+                            await Db.moveSitePin(r.site.id, r.lat, r.lng, r.ss, CurrentUser.me!);
+                            if (context.mounted) showSnack(context, '${r.site.name}: location updated');
+                          } catch (e) {
+                            if (context.mounted) showSnack(context, 'Could not save: $e', error: true);
+                          }
+                        },
+                        icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                        label: const Text('Move pin here'),
+                      ),
+                    ),
+                  ]),
+                ],
+              ]),
+            ),
+          ),
+        );
+      },
+    );
   }
 }

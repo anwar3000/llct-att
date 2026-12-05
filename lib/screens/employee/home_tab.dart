@@ -259,15 +259,11 @@ class _HomeTabState extends State<HomeTab> {
     }
 
     final dist = LocationService.distance(pos.latitude, pos.longitude, site.lat, site.lng);
-    // Strict geofence: check-in only inside the site's radius (set by management).
+    // Outside the site area: never blocked — the employee writes why, and can report a wrong site pin.
+    ({String reason, bool pin})? outside;
     if (dist > site.radius + tol) {
-      await _blocked(
-        'Outside the site area',
-        'You are ${fmtDistance(dist)} from ${site.name}.\n'
-            'Check-in is allowed only within ${site.radius.round()} m of the site.\n\n'
-            'Move closer to the site and try again. (GPS accuracy now: ±${pos.accuracy.round()} m)',
-      );
-      return;
+      outside = await _outsideDialog(site, dist, pos.accuracy);
+      if (outside == null || !mounted) return;
     }
 
     setState(() {
@@ -289,6 +285,8 @@ class _HomeTabState extends State<HomeTab> {
         at: start,
         violationMark: gate?.mark == true,
         violationNote: gate?.mark == true ? '${gate!.lastCount} GPS violations on ${gate.lastDate}' : '',
+        outsideReason: outside?.reason ?? '',
+        pinRequest: outside?.pin ?? false,
       );
       await TrackingService.instance
           .pushOnce(widget.me.id, pos, checkedIn: true, siteName: site.name);
@@ -312,6 +310,65 @@ class _HomeTabState extends State<HomeTab> {
         ),
       ));
     }
+  }
+
+  /// Away from the site pin: check in anyway with a reason. Within 2 km the pin is probably wrong — offer to report it.
+  Future<({String reason, bool pin})?> _outsideDialog(Site site, double dist, double accuracy) async {
+    final reason = TextEditingController();
+    final near = dist <= 2000;
+    var pin = near;
+    String? err;
+    return showDialog<({String reason, bool pin})>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          icon: Icon(Icons.wrong_location_outlined, color: near ? AppColors.warning : AppColors.danger, size: 36),
+          title: Text('${fmtDistance(dist)} from ${site.name}'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(
+                  'Your GPS shows you outside the site area (${site.radius.round()} m, GPS ±${accuracy.round()} m). '
+                  'You can still check in — write the reason. Management will see it.'
+                  '${near ? '' : '\n\nThis is more than 2 km away: the check-in will be marked as far from the site.'}',
+                  style: const TextStyle(fontSize: 13.5)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reason,
+                autofocus: true,
+                maxLines: 2,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                    labelText: 'Reason *', hintText: 'e.g. I am at the site — the pin is wrong / other building gate', errorText: err),
+              ),
+              CheckboxListTile(
+                value: pin,
+                onChanged: (v) => set(() => pin = v ?? false),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('I am at the site — the site location (pin) is wrong'),
+                subtitle: const Text('The office can move the site pin to here'),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(120, 44)),
+              onPressed: () {
+                final r = reason.text.trim();
+                if (r.length < 3) {
+                  set(() => err = 'Write the reason');
+                  return;
+                }
+                Navigator.pop(c, (reason: r, pin: pin));
+              },
+              child: const Text('CHECK IN'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// "Any external workers with you?" — one tap for No, or Yes to pick names.

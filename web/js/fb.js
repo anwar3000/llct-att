@@ -93,6 +93,7 @@ export function mapSession(d) {
     inOutside: m.inOutside === true, outLat: m.outLat ?? null, outLng: m.outLng ?? null, outDistance: m.outDistance ?? null,
     outOutside: m.outOutside === true, mocked: m.mocked === true, violationMark: m.violationMark === true,
     missedOut: m.missedOut === true, invalid: m.invalid === true, missedFlag: m.missedFlag || '', violationNote: m.violationNote || '', note: m.note || '', status: m.status || '',
+    outsideReason: m.outsideReason || '', pinRequest: m.pinRequest === true,
     tz: tzOf(m.tz), outTz: tzOf(m.outTz) ?? tzOf(m.tz), editedAt: toDate(m.editedAt), editedBy: m.editedBy || '',
   });
 }
@@ -927,6 +928,24 @@ export const isoWeekday = (d) => (d.getDay() === 0 ? 7 : d.getDay());
 export async function sessionsInRange(from, to) {
   const snap = await getDocs(query(C('attendance'), where('date', '>=', from), where('date', '<=', to)));
   return snap.docs.map(mapSession).sort((a, b) => a.checkIn - b.checkIn);
+}
+/** Check-ins where staff said "I am at the site — the site pin is wrong" (waiting for the office). */
+export async function pinRequests() {
+  const q = await getDocs(query(C('attendance'), where('pinRequest', '==', true)));
+  return q.docs.map(mapSession).filter((s) => s.inLat != null && s.inLng != null);
+}
+/** Move a site's pin to where staff actually check in; clears those requests. */
+export async function moveSitePin(siteId, lat, lng, sessions) {
+  const b = writeBatch(db);
+  b.update(doc(db, 'sites', siteId), { lat, lng, pinMovedAt: serverTimestamp(), pinMovedBy: store.me?.name || '' });
+  sessions.forEach((s) => b.update(doc(db, 'attendance', s.id), { pinRequest: false, pinDone: 'moved' }));
+  return b.commit();
+}
+/** Keep the site pin; clear the requests. */
+export async function ignorePinRequests(sessions) {
+  const b = writeBatch(db);
+  sessions.forEach((s) => b.update(doc(db, 'attendance', s.id), { pinRequest: false, pinDone: 'kept' }));
+  return b.commit();
 }
 export async function sessionsForSites(siteIds) {
   if (!siteIds.length) return [];

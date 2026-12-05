@@ -107,6 +107,9 @@ class SessionTile extends StatelessWidget {
                     const Pill('Fake GPS', color: AppColors.danger, icon: Icons.gps_off),
                   if (s.violationMark)
                     const Pill('Violation mark', color: AppColors.danger, icon: Icons.flag),
+                  if (s.outsideReason.isNotEmpty)
+                    Text('“${s.outsideReason}”${s.pinRequest ? ' · says site pin is wrong' : ''}',
+                        style: const TextStyle(fontSize: 12, color: Color(0xFFA8640F))),
                   if (s.missedOut)
                     Pill(s.invalid ? 'Not signed out — absent' : 'Not signed out — accepted',
                         color: s.missedFlag == 'red' || s.invalid ? AppColors.danger : AppColors.warning, icon: Icons.flag),

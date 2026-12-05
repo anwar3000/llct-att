@@ -1,6 +1,6 @@
 import {
   store, saveSite, deleteSite, saveProject, approveSite, sessionsForSites, workerEntriesForSites, sessionMinutes, entryMinutes,
-  tripsForSites, tripKm, tripCost, isAdmin,
+  tripsForSites, tripKm, tripCost, isAdmin, isManagerOrAdmin, pinRequests, moveSitePin, ignorePinRequests,
 } from '../fb.js';
 import {
   esc, icon, pill, cap, progressBar, toast, modal, confirmBox, friendlyError, fmtMins, avatar, fmtTime, fmtDay, dateKey, addDays,
@@ -171,7 +171,7 @@ function list(el, { setHeader }) {
   let map = null;
   let layer = null;
 
-  el.innerHTML = `<div class="grid cols-2-1">
+  el.innerHTML = `<div id="s-pins"></div><div class="grid cols-2-1">
       <div class="card"><div class="card-head"><input id="s-q" placeholder="Search sites…" style="max-width:280px"><span class="spacer"></span><span id="s-count" class="muted small"></span></div>
         <div class="table-wrap" id="s-table"></div></div>
       <div><div id="s-map" class="map" style="height:480px"></div></div>
@@ -180,6 +180,45 @@ function list(el, { setHeader }) {
   map = makeMap(el.querySelector('#s-map'));
   layer = window.L.layerGroup().addTo(map);
   let fitted = false;
+
+  // "Site pin is wrong" reports from staff who checked in outside the area: move the pin or keep it.
+  async function drawPins() {
+    const box = el.querySelector('#s-pins');
+    if (!box || !isManagerOrAdmin()) return;
+    let reqs = [];
+    try { reqs = await pinRequests(); } catch { return; }
+    const bySite = new Map();
+    reqs.forEach((s) => { if (!bySite.has(s.siteId)) bySite.set(s.siteId, []); bySite.get(s.siteId).push(s); });
+    const med = (a) => { const v = [...a].sort((x, y) => x - y); return v[Math.floor(v.length / 2)]; };
+    const rows = [...bySite.entries()].map(([sid, ss]) => {
+      const site = store.site(sid);
+      return site ? { site, ss, lat: med(ss.map((s) => s.inLat)), lng: med(ss.map((s) => s.inLng)), dist: med(ss.map((s) => s.inDistance || 0)) } : null;
+    }).filter(Boolean);
+    box.innerHTML = rows.length ? `<div class="card" style="margin-bottom:14px;border-color:#f2cf93">
+      <div class="card-head"><h2>📍 Site location may be wrong</h2><span class="small muted">Staff checked in outside the area and said they were at the site</span></div>
+      ${rows.map((r) => `<div class="list-item" style="align-items:flex-start">
+        <div class="grow"><b>${esc(r.site.name)}</b> — ${r.ss.length} check-in${r.ss.length === 1 ? '' : 's'} about <b>${Math.round(r.dist)} m</b> from the pin
+          · by ${esc([...new Set(r.ss.map((s) => s.employeeName))].join(', '))}
+          <div class="small" style="color:#a8640f">${r.ss.slice(0, 3).map((s) => `“${esc(s.outsideReason || s.note || '—')}”`).join(' · ')}</div>
+          <div class="small"><a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lng}#map=18/${r.lat}/${r.lng}">See where they checked in ↗</a></div></div>
+        <button class="btn sm success" data-pinmove="${r.site.id}">Move pin here</button>
+        <button class="btn sm ghost" data-pinkeep="${r.site.id}">Keep pin</button></div>`).join('')}</div>` : '';
+    box.querySelectorAll('[data-pinmove]').forEach((b) => {
+      b.onclick = async () => {
+        const r = rows.find((x) => x.site.id === b.dataset.pinmove);
+        if (!r || !await confirmBox('Move site pin?', `Move ${r.site.name}'s location to where staff checked in (about ${Math.round(r.dist)} m from the current pin)? Check-ins will then be measured from the new place.`, { ok: 'Move pin' })) return;
+        try { await moveSitePin(r.site.id, r.lat, r.lng, r.ss); toast(`${r.site.name}: location updated`); drawPins(); } catch (e) { toast(friendlyError(e), true); }
+      };
+    });
+    box.querySelectorAll('[data-pinkeep]').forEach((b) => {
+      b.onclick = async () => {
+        const r = rows.find((x) => x.site.id === b.dataset.pinkeep);
+        if (!r) return;
+        try { await ignorePinRequests(r.ss); toast('Pin kept'); drawPins(); } catch (e) { toast(friendlyError(e), true); }
+      };
+    });
+  }
+  drawPins();
 
   function draw() {
     const all = store.sites;

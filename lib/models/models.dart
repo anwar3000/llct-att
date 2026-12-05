@@ -356,6 +356,9 @@ class AttendanceSession {
   final String missedFlag;
   final String violationNote;
   final String note;
+  /// Checked in outside the site area: the employee's reason, and whether they said the site pin is wrong.
+  final String outsideReason;
+  final bool pinRequest;
   final int? tz;
   final int? outTz;
 
@@ -384,6 +387,8 @@ class AttendanceSession {
     this.missedFlag = '',
     this.violationNote = '',
     this.note = '',
+    this.outsideReason = '',
+    this.pinRequest = false,
     this.tz,
     this.outTz,
   });
@@ -425,6 +430,8 @@ class AttendanceSession {
       missedFlag: _str(m['missedFlag']),
       violationNote: _str(m['violationNote']),
       note: _str(m['note']),
+      outsideReason: _str(m['outsideReason']),
+      pinRequest: m['pinRequest'] == true,
       tz: _tz(m['tz']),
       outTz: _tz(m['outTz']),
     );

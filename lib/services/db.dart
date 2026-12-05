@@ -260,6 +260,31 @@ class Db {
       alerts.doc(id).update({'resolved': true, 'resolvedBy': by, 'resolvedAt': FieldValue.serverTimestamp()});
 
   /// Employees may only touch these two fields on a site (enforced by rules).
+  /// Check-ins where staff said the site pin is wrong (waiting for the office).
+  static Stream<List<AttendanceSession>> pinRequests() => attendance
+      .where('pinRequest', isEqualTo: true)
+      .snapshots()
+      .map((q) => q.docs.map(AttendanceSession.fromDoc).where((s) => s.inLat != null && s.inLng != null).toList());
+
+  /// Move a site's pin to where staff check in, and clear those requests.
+  static Future<void> moveSitePin(String siteId, double lat, double lng, List<AttendanceSession> reqs, AppUser by) {
+    final b = _fs.batch();
+    b.update(sites.doc(siteId), {'lat': lat, 'lng': lng, 'pinMovedAt': FieldValue.serverTimestamp(), 'pinMovedBy': by.name});
+    for (final s in reqs) {
+      b.update(attendance.doc(s.id), {'pinRequest': false, 'pinDone': 'moved'});
+    }
+    return b.commit();
+  }
+
+  /// Keep the site pin; clear the requests.
+  static Future<void> keepSitePin(List<AttendanceSession> reqs) {
+    final b = _fs.batch();
+    for (final s in reqs) {
+      b.update(attendance.doc(s.id), {'pinRequest': false, 'pinDone': 'kept'});
+    }
+    return b.commit();
+  }
+
   static Future<void> updateSiteProgress(String id, int progress) => sites.doc(id).update({
         'progress': progress,
         'progressUpdatedAt': FieldValue.serverTimestamp(),
@@ -354,9 +379,14 @@ class Db {
     DateTime? at,
     bool violationMark = false,
     String violationNote = '',
+    String outsideReason = '',
+    bool pinRequest = false,
   }) async {
     final now = at ?? DateTime.now();
     final ref = await attendance.add({
+      // Outside the site area: allowed, with the employee's reason (and "site pin is wrong" for the office).
+      if (outsideReason.isNotEmpty) 'outsideReason': outsideReason,
+      if (pinRequest) 'pinRequest': true,
       if (violationMark) 'violationMark': true,
       if (violationMark) 'violationNote': violationNote,
       'employeeId': user.id,
@@ -377,7 +407,7 @@ class Db {
       'inOutside': distance > site.radius,
       'mocked': mocked,
       'status': 'open',
-      'note': note,
+      'note': note.isNotEmpty ? note : outsideReason,
     });
     return ref.id;
   }

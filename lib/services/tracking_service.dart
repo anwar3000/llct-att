@@ -175,8 +175,12 @@ class TrackingService {
     final session = _session;
     final uid = _uid;
     if (site == null || session == null || uid == null) return;
-    final d = Geolocator.distanceBetween(p.latitude, p.longitude, site.lat, site.lng);
-    final outside = d > site.radius + tolerance(p.accuracy);
+    // Checked in away from the pin (with a reason): watch around where they checked in, not the pin.
+    final away = session.inOutside && session.inLat != null && session.inLng != null;
+    final cLat = away ? session.inLat! : site.lat, cLng = away ? session.inLng! : site.lng;
+    final radius = away ? (site.radius < 300 ? 300.0 : site.radius) : site.radius;
+    final d = Geolocator.distanceBetween(p.latitude, p.longitude, cLat, cLng);
+    final outside = d > radius + tolerance(p.accuracy);
     if (!outside) {
       _wasOutside = false;
       return;

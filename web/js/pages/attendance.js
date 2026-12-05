@@ -54,7 +54,7 @@ export function mount(el, _p, { setHeader }) {
         <td class="nowrap">${s.checkOut ? fmtTime(s.outLocal) : pill('Open', 'green', true)}</td>
         <td class="num"><b>${fmtMins(sessionMinutes(s))}</b></td>
         <td class="small nowrap">${fmtDist(s.inDistance)}${s.outDistance != null ? ` / ${fmtDist(s.outDistance)}` : ''}</td>
-        <td>${sessionFlagged(s) ? `<span class="pill red" title="${esc(flagText(s))}">${esc(flagText(s))}</span>` : pill('OK', 'green')}</td>
+        <td>${sessionFlagged(s) ? `<span class="pill red" title="${esc(flagText(s))}">${esc(flagText(s))}</span>` : pill('OK', 'green')}${s.outsideReason ? `<div class="small" style="color:#a8640f;max-width:220px">“${esc(s.outsideReason)}”${s.pinRequest ? ' · says site pin is wrong' : ''}</div>` : ''}</td>
         <td class="right nowrap">${!s.checkOut ? `<button class="btn sm ghost" data-close="${s.id}">Close</button>` : ''}
           ${isAdmin() ? `<button class="btn sm ghost icon" data-edit-s="${s.id}" title="Edit times">${icon('edit', 14)}</button><button class="btn sm ghost icon" data-del="${s.id}" title="Delete">${icon('trash', 14)}</button>` : ''}</td></tr>`).join('')
         : `<tr><td colspan="9"><div class="empty">${rows ? 'No check-ins for these filters' : 'Loading…'}</div></td></tr>`}

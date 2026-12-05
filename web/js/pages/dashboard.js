@@ -118,6 +118,7 @@ export function mount(el, _params, { setHeader }) {
       [forgot.length, 'Missed sign-outs', 'never checked out', '#/missed', '#D64545', 'warn'],
       [store.alerts.length, 'Live alerts', 'GPS, left site, blocked check-ins', '#d-alerts', '#D64545', 'pin'],
       [svcNewCount(), 'New service requests', 'from clients', '#/service', '#D64545', 'doc'],
+      [new Set([...store.today, ...store.open].filter((x) => x.pinRequest).map((x) => x.siteId)).size, 'Site pins to check', 'staff say the site location is wrong', '#/sites', '#E08E2B', 'pin'],
       [isAdmin() ? store.pendingPetty.length : 0, 'Petty cash to approve', pendingAmt ? fmtMoney(pendingAmt) : 'expenses & top-ups', '#/petty', '#E08E2B', 'wallet'],
       [store.pendingOff.length + store.pendingSites.length, 'Off days & new sites', 'waiting for approval', '#d-approvals', '#E08E2B', 'calendar'],
       [store.requests.length, 'Document changes', 'staff update requests', '#/requests', '#E08E2B', 'idcard'],
@@ -178,7 +179,7 @@ export function mount(el, _params, { setHeader }) {
         <a class="btn sm" href="#/missed">⚑ Flag / review</a><button class="btn sm ghost" data-close="${s.id}">Close session</button></div>`).join('')}
       ${flagged.map((s) => `<div class="list-item">${avatar(s.employeeName, 32, '#E08E2B')}
         <div class="grow"><b>${esc(s.employeeName)}</b> · ${esc(s.siteName)}
-        <div class="small muted">${fmtTime(s.inLocal)} – ${s.checkOut ? fmtTime(s.outLocal) : 'now'}</div></div>
+        <div class="small muted">${fmtTime(s.inLocal)} – ${s.checkOut ? fmtTime(s.outLocal) : 'now'}${s.outsideReason ? ` · <span style="color:#a8640f">“${esc(s.outsideReason)}”${s.pinRequest ? ' (site pin wrong?)' : ''}</span>` : ''}</div></div>
         ${s.inOutside ? pill(`In ${Math.round(s.inDistance || 0)} m away`, 'amber') : ''}
         ${s.outOutside ? pill(`Out ${Math.round(s.outDistance || 0)} m away`, 'amber') : ''}
         ${s.mocked ? pill('Fake GPS', 'red') : ''}</div>`).join('')}
