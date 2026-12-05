@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../core/utils.dart';
 import '../../models/models.dart';
+import '../../services/app_update.dart';
 import '../../services/auth_service.dart';
 import '../../services/db.dart';
 import '../../services/trip_service.dart';
@@ -49,6 +50,7 @@ class _DriverShellState extends State<DriverShell> {
     if (!widget.embedded) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) ProfilePrompt.maybeAsk(context, widget.me);
+        if (mounted) AppUpdate.checkOnStart(context);
       });
     }
     _subs.add(Db.sitesStream(activeOnly: true).listen((l) {
@@ -263,6 +265,15 @@ class _DriverShellState extends State<DriverShell> {
               },
               icon: const Icon(Icons.gps_fixed),
               label: const Text('GPS check (accurate km)'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(c);
+                AppUpdate.checkNow(context);
+              },
+              icon: const Icon(Icons.system_update),
+              label: Text('Check for updates (v$kAppVersion)'),
             ),
             if (me.canViewIds) ...[
               const SizedBox(height: 8),

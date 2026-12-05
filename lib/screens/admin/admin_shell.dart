@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../core/utils.dart';
 import '../../models/models.dart';
+import '../../services/app_update.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/common.dart';
 import '../../widgets/service_alerts.dart';
@@ -34,6 +35,9 @@ class _AdminShellState extends State<AdminShell> {
   void initState() {
     super.initState();
     _live.start();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdate.checkOnStart(context);
+    });
   }
 
   @override
@@ -106,6 +110,7 @@ class _AdminShellState extends State<AdminShell> {
           icon: Avatar(widget.me.name, size: 32),
           onSelected: (v) {
             if (v == 'out') _signOut();
+            if (v == 'update') AppUpdate.checkNow(context);
             if (v == 'att') Navigator.of(context).push(MaterialPageRoute(builder: (_) => AttendanceSheetScreen(me: widget.me, live: _live)));
             if (v == 'reports') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReportsScreen(me: widget.me)));
           },
@@ -116,6 +121,14 @@ class _AdminShellState extends State<AdminShell> {
                   style: const TextStyle(color: AppColors.ink)),
             ),
             const PopupMenuDivider(),
+            PopupMenuItem(
+              value: 'update',
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.system_update),
+                title: Text('Check for updates (v$kAppVersion)'),
+              ),
+            ),
             const PopupMenuItem(
               value: 'att',
               child: ListTile(

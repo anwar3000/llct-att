@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../core/utils.dart';
 import '../../models/models.dart';
+import '../../services/app_update.dart';
 import '../../services/auth_service.dart';
 import '../../services/db.dart';
 import '../../services/tracking_service.dart';
@@ -49,6 +50,8 @@ class _EmployeeShellState extends State<EmployeeShell> {
       if (mounted) ProfilePrompt.maybeAsk(context, widget.me);
       // Management flagged a check-in I never signed out of → explain (red message).
       if (mounted) _missedSub = MissedSignout.watch(context, widget.me.id);
+      // New app version published? Offer it (they choose to download and install).
+      if (mounted) AppUpdate.checkOnStart(context);
     });
     // Single source of truth for live tracking: run it whenever a session is open.
     _openSub = Db.openSession(widget.me.id).listen((s) {
@@ -164,6 +167,15 @@ class _EmployeeShellState extends State<EmployeeShell> {
               },
               icon: const Icon(Icons.gps_fixed),
               label: const Text('GPS check (accurate km)'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(c);
+                AppUpdate.checkNow(context);
+              },
+              icon: const Icon(Icons.system_update),
+              label: Text('Check for updates (v$kAppVersion)'),
             ),
             if (me.canViewIds) ...[
               const SizedBox(height: 8),

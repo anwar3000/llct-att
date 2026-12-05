@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- GPS check: ask to run without battery restrictions so trip GPS isn't stopped -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- In-app update: lets the app hand a downloaded new version to Android's installer -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Camera barcode scanning (mobile_scanner). image_picker asks for this permission
          itself before opening the camera when it is declared, so photos keep working. -->
