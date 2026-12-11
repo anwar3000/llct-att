@@ -983,7 +983,7 @@ function pickSite(sites, tol, offerNew) {
           const inside = x.d <= x.s.radius + tol;
           return `<a data-i="${i}" class="st-pick-i">${icon('site', 18)}<div class="grow"><b>${esc(x.s.name)}</b>
             <div class="small muted">${fmtDist(x.d)} away · radius ${Math.round(x.s.radius)} m</div></div>
-            ${inside ? pill('Inside', 'green') : pill('Too far', 'red')}${!x.s.approved ? ` ${pill('Awaiting approval', 'amber')}` : ''}</a>`;
+            ${inside ? pill('Inside', 'green') : pill('Away — allowed with a reason', 'amber')}${!x.s.approved ? ` ${pill('Awaiting approval', 'amber')}` : ''}</a>`;
         }).join('')}</div>`,
       onMount: (m, close) => {
         m.querySelector('[data-new]')?.addEventListener('click', () => { close(); resolve('new'); });
@@ -1012,7 +1012,7 @@ function createSiteHere(p) {
             const r = await createSiteSafely(name, m.querySelector('#ns-a').value.trim(), p);
             close();
             if (!r.existing) { resolve(r.site); return; }
-            const use = await confirmBox('Site already added', `“${r.site.name}” was already added here${r.site.createdByName ? ` by ${r.site.createdByName}` : ''}${r.site.approved ? '' : ' and is awaiting approval'}.\n\nA place can only be added once. Check in to this site instead?`, { ok: 'Use this site' });
+            const use = await confirmBox('Same name already added', `“${r.site.name}” already exists${r.site.createdByName ? ` (added by ${r.site.createdByName})` : ''}${r.site.approved ? '' : ' and is awaiting approval'}.\n\nCheck in to it? If this is a different place, cancel and add it with a different name (e.g. add the block, floor or shop).`, { ok: 'Use this site' });
             resolve(use ? r.site : null);
           } catch (e) { m.querySelector('#ns-e').textContent = friendlyError(e); ev.currentTarget.disabled = false; }
         };
@@ -1026,7 +1026,7 @@ const cellKey = (lat, lng, dy = 0, dx = 0) => `g_${Math.floor(lat / 0.002) + dy}
 const nameKey = (n) => `n_${n.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
 async function createSiteSafely(name, address, p) {
   const keyRefs = [];
-  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) keyRefs.push(doc(db, 'siteKeys', cellKey(p.lat, p.lng, dy, dx)));
+  // Sites may be close together (shops in one mall): only the same name counts as already added.
   keyRefs.push(doc(db, 'siteKeys', nameKey(name)));
   return runTransaction(db, async (tx) => {
     const keys = [];

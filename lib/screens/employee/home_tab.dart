@@ -592,9 +592,9 @@ class _HomeTabState extends State<HomeTab> {
       setState(() => _busy = false);
       final use = await confirm(
         context,
-        'Site already added',
-        '“${r.site.name}” was already added here${r.site.createdByName.isNotEmpty ? ' by ${r.site.createdByName}' : ''}'
-            '${r.site.approved ? '' : ' and is awaiting approval'}.\n\nA place can only be added once. Check in to this site instead?',
+        'Same name already added',
+        '“${r.site.name}” already exists${r.site.createdByName.isNotEmpty ? ' (added by ${r.site.createdByName})' : ''}'
+            '${r.site.approved ? '' : ' and is awaiting approval'}.\n\nCheck in to it? If this is a different place, cancel and add it with a different name (e.g. add the block, floor or shop).',
         ok: 'Use this site',
       );
       return use ? r.site : null;
@@ -687,7 +687,7 @@ class _HomeTabState extends State<HomeTab> {
                       Wrap(spacing: 4, runSpacing: 4, children: [
                         inside
                             ? const Pill('Inside', color: AppColors.success)
-                            : const Pill('Too far', color: AppColors.danger),
+                            : const Pill('Away — allowed with a reason', color: AppColors.warning),
                         if (scheduled) const Pill('Scheduled', color: AppColors.info),
                         if (doneIds.contains(it.site.id))
                           const Pill('Visited', color: AppColors.muted),

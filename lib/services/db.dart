@@ -65,9 +65,9 @@ class Db {
       'g_${(lat / 0.002).floor() + dy}_${(lng / 0.002).floor() + dx}';
   static String _nameKey(String name) => 'n_${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')}';
 
-  /// Adds a site from the field. If someone already added a site at this place
-  /// (or with the same name), nothing is created and that existing site is returned
-  /// with `existing: true` — the first one submitted wins.
+  /// Adds a site from the field. Sites may be close together (shops in one mall, towers next to each other), so only
+  /// a site with the same name counts as "already added": then nothing is created and that site is returned with
+  /// `existing: true`.
   static Future<({Site site, bool existing})> createSiteByEmployee({
     required AppUser user,
     required String name,
@@ -75,11 +75,7 @@ class Db {
     required double lat,
     required double lng,
   }) {
-    final keyRefs = [
-      for (var dy = -1; dy <= 1; dy++)
-        for (var dx = -1; dx <= 1; dx++) siteKeys.doc(_cell(lat, lng, dy, dx)),
-      siteKeys.doc(_nameKey(name)),
-    ];
+    final keyRefs = [siteKeys.doc(_nameKey(name))];
     return _fs.runTransaction<({Site site, bool existing})>((tx) async {
       return _createSiteTx(tx, keyRefs, user, name, address, lat, lng);
     }).catchError((Object e) {
