@@ -445,9 +445,11 @@ service cloud.firestore {
                   || (invOn() && resource.data.createdBy == request.auth.uid)
                   || ((invHas('deliver') || invHas('delivery')) && resource.data.type == 'delivery');
       allow create: if invHas(request.resource.data.type) && request.resource.data.createdBy == request.auth.uid;
-      // Editors of that document type; delivery staff may only add serials, status, proof photos and the signature.
+      // Editors of that document type: their own documents, or anyone's with viewAll. Service reports and delivery
+      // notes are shared — anyone with delivery-note / service-report access may edit them, whoever created them.
+      // Delivery staff may only add serials, status, proof photos and the signature.
       allow update: if (invHas(resource.data.type) && request.resource.data.type == resource.data.type
-                        && (invHas('viewAll') || resource.data.createdBy == request.auth.uid))
+                        && (invHas('viewAll') || resource.data.createdBy == request.auth.uid || resource.data.type == 'delivery'))
                     || (invHas('deliver') && resource.data.type == 'delivery'
                         && onlyChanges(['items', 'delivery', 'attachments', 'updatedAt']));
       allow delete: if invHas('delete');
