@@ -34,7 +34,10 @@ class _TripsTabState extends State<TripsTab> {
   String _period = 'month';
   String _kind = '';
   String _view = 'list';
-  String _person = '';
+  /// Drivers / providers picked at the top (empty = all).
+  final Set<String> _sel = {};
+  /// Days opened in the date-wise list.
+  final Set<String> _openDays = {};
   DateTimeRange? _custom;
   List<AppUser> _drivers = [];
   StreamSubscription? _dsub;
@@ -161,22 +164,13 @@ class _TripsTabState extends State<TripsTab> {
           status: t.isApproved ? 'Approved' : t.isRejected ? 'Rejected' : 'Unapproved',
         ),
     ];
-    final who = _person.isEmpty ? '' : ' - ${_peopleIn(_trips)[_person] ?? ''}';
+    final names = {for (final t in _trips) _ownerId(t): _ownerName(t)};
+    final who = _sel.isEmpty ? '' : ' - ${_sel.map((id) => names[id] ?? '').where((n) => n.isNotEmpty).join(', ')}';
     try {
       await runWithProgress(context, (set) => TripStatement.share(lines, title: 'Trips statement$who', period: _periodLabel()));
     } catch (e) {
       if (mounted) showSnack(context, 'Could not make the statement: $e', error: true);
     }
-  }
-
-  /// Everyone in these trips: staff and drivers / providers (id → name).
-  Map<String, String> _peopleIn(List<Trip> l) {
-    final m = <String, String>{};
-    for (final t in l) {
-      m[t.employeeId] = t.employeeName;
-      if (t.isWithDriver && t.driverId.isNotEmpty) m[t.driverId] = t.driverName;
-    }
-    return m;
   }
 
   Widget _statementCard(List<Trip> list) {
@@ -258,13 +252,140 @@ class _TripsTabState extends State<TripsTab> {
     );
   }
 
+  /// Drivers / transport providers (and anyone else with trips in the period) as chips; "All" by default.
+  Widget _driverPicker() {
+    final owners = <String, String>{};
+    for (final d in _drivers) {
+      if (d.id.isNotEmpty) owners[d.id] = d.name;
+    }
+    final driverIds = owners.keys.toSet();
+    for (final t in _trips) {
+      owners.putIfAbsent(_ownerId(t), () => _ownerName(t));
+    }
+    final count = <String, int>{};
+    for (final t in _trips) {
+      count[_ownerId(t)] = (count[_ownerId(t)] ?? 0) + 1;
+    }
+    final ids = owners.keys.toList()
+      ..sort((a, b) {
+        final da = driverIds.contains(a), db = driverIds.contains(b);
+        if (da != db) return da ? -1 : 1;
+        return owners[a]!.toLowerCase().compareTo(owners[b]!.toLowerCase());
+      });
+    Widget chip(String label, bool on, VoidCallback tap, {IconData? ic, int? n}) => Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: FilterChip(
+            avatar: ic == null ? null : Icon(ic, size: 16, color: on ? Colors.white : _purple),
+            label: Text(n == null ? label : '$label · $n'),
+            selected: on,
+            showCheckmark: false,
+            selectedColor: _purple,
+            labelStyle: TextStyle(color: on ? Colors.white : AppColors.ink, fontWeight: FontWeight.w700, fontSize: 13),
+            onSelected: (_) => tap(),
+          ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Padding(
+        padding: EdgeInsets.only(left: 2, bottom: 4),
+        child: Text('DRIVERS & PROVIDERS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .6, color: AppColors.muted)),
+      ),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          chip('All', _sel.isEmpty, () => setState(_sel.clear), ic: Icons.done_all, n: _trips.length),
+          for (final id in ids)
+            chip(owners[id]!, _sel.contains(id), () => setState(() => _sel.contains(id) ? _sel.remove(id) : _sel.add(id)),
+                ic: driverIds.contains(id) ? Icons.local_shipping_outlined : Icons.person_outline, n: count[id] ?? 0),
+        ]),
+      ),
+    ]);
+  }
+
+  /// Trips grouped by day (newest first): one line per day with totals; tap a day for its trips.
+  List<Widget> _byDate(List<Trip> list) {
+    final days = <String, List<Trip>>{};
+    for (final t in list) {
+      days.putIfAbsent(t.date, () => []).add(t);
+    }
+    final keys = days.keys.toList()..sort((a, b) => b.compareTo(a));
+    String m(double v) => fmtMoney((v * 100).round() / 100);
+    return [
+      for (final k in keys)
+        Builder(builder: (_) {
+          final l = days[k]!..sort((a, b) => b.startAt.compareTo(a.startAt));
+          final open = _openDays.contains(k);
+          final km = l.fold<double>(0, (a, t) => a + t.km);
+          final cost = l.fold<double>(0, (a, t) => a + _costOf(t));
+          final un = l.where((t) => !t.isApproved && !t.isRejected && !t.isActive).length;
+          final d = DateTime.tryParse(k);
+          final heads = {for (final t in l) _head(t)}.toList();
+          return Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            clipBehavior: Clip.antiAlias,
+            child: Column(children: [
+              InkWell(
+                onTap: () => setState(() => open ? _openDays.remove(k) : _openDays.add(k)),
+                child: Container(
+                  color: open ? const Color(0xFFF3EEFC) : null,
+                  padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+                  child: Row(children: [
+                    Container(
+                      width: 46,
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      decoration: BoxDecoration(color: _purple.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                      child: Column(children: [
+                        Text(d == null ? '' : DateFormat('d').format(d),
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _purple, height: 1.1)),
+                        Text(d == null ? k : DateFormat('MMM').format(d).toUpperCase(),
+                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: _purple)),
+                      ]),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(d == null ? k : DateFormat('EEEE').format(d), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+                        Text('${l.length} trip${l.length == 1 ? '' : 's'} · ${km.toStringAsFixed(1)} km · ${heads.join(', ')}',
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                      ]),
+                    ),
+                    const SizedBox(width: 6),
+                    Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      if (_money) Text(m(cost), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: AppColors.accentDark)),
+                      if (un > 0) Text('$un to approve', style: const TextStyle(fontSize: 11.5, color: AppColors.warning, fontWeight: FontWeight.w700)),
+                    ]),
+                    Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: _purple),
+                  ]),
+                ),
+              ),
+              if (open)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
+                  child: Column(children: [for (final t in l) _tripTile(t)]),
+                ),
+            ]),
+          );
+        }),
+    ];
+  }
+
+  /// Period statement by head, folded away below the days.
+  Widget _statementFold(List<Trip> list) => Card(
+        margin: const EdgeInsets.only(top: 6),
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          leading: const Icon(Icons.receipt_long_outlined, color: _purple),
+          title: const Text('Statement & totals', style: TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text(_periodLabel(), style: const TextStyle(fontSize: 12)),
+          childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+          children: [_statementCard(list)],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final people = _peopleIn(_trips);
-    if (_person.isNotEmpty && !people.containsKey(_person)) people[_person] = '—';
     final list = _trips
         .where((t) => _kind.isEmpty || t.kind == _kind)
-        .where((t) => _person.isEmpty || t.employeeId == _person || (t.isWithDriver && t.driverId == _person))
+        .where((t) => _sel.isEmpty || _sel.contains(_ownerId(t)))
         .toList();
     final km = list.fold<double>(0, (a, t) => a + t.km);
     final cost = list.fold<double>(0, (a, t) => a + _costOf(t));
@@ -297,24 +418,7 @@ class _TripsTabState extends State<TripsTab> {
         ]),
       ),
       const SizedBox(height: 6),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: DropdownButtonFormField<String>(
-            value: _person,
-            isExpanded: true,
-            decoration: const InputDecoration(
-                isDense: true, labelText: 'Person / driver / provider', prefixIcon: Icon(Icons.person_search_outlined)),
-            items: [
-              const DropdownMenuItem(value: '', child: Text('Everyone')),
-              for (final e in (people.entries.toList()..sort((a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()))))
-                DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
-            ],
-            onChanged: (v) => setState(() => _person = v ?? ''),
-          ),
-        ),
-      ),
+      _driverPicker(),
       const SizedBox(height: 6),
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -368,7 +472,7 @@ class _TripsTabState extends State<TripsTab> {
       // Rides with a driver / transport provider count under that driver (his account), not the passenger.
       body = [_groupCard(list, _ownerId, _ownerName, Icons.person)];
     } else {
-      body = [if (_money) _statementCard(list), for (final t in list) _tripTile(t)];
+      body = [..._byDate(list), if (_money) _statementFold(list)];
     }
 
     return LayoutBuilder(builder: (context, c) {
