@@ -11,7 +11,7 @@ import '../reports/reports_screen.dart';
 import 'admin_live.dart';
 import 'attendance_sheet_screen.dart';
 import 'live_map_tab.dart';
-import 'overview_tab.dart';
+import 'home_cards.dart';
 import 'petty_admin_tab.dart';
 import 'accounts_tab.dart';
 import 'sites_tab.dart';
@@ -69,8 +69,73 @@ class _AdminShellState extends State<AdminShell> {
     }
   }
 
+  /// Full menu: every section of the dashboard plus reports, updates and sign out.
+  Future<void> _openMenu() async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      builder: (ctx) {
+        const tones = [Color(0xFF2E6BE6), Color(0xFF0E9AA7), Color(0xFF1FA463), Color(0xFFF08C1A), Color(0xFF7B4FC9), Color(0xFFD9A10B), Color(0xFF2E6BE6)];
+        Widget tile(String value, IconData ic, String label, Color c, {bool selected = false}) => ListTile(
+              leading: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
+                child: Icon(ic, color: c, size: 20),
+              ),
+              title: Text(label, style: TextStyle(fontWeight: selected ? FontWeight.w800 : FontWeight.w600)),
+              trailing: selected ? const Icon(Icons.check_rounded, color: AppColors.success) : const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(ctx).pop(value),
+            );
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
+              for (var i = 0; i < _items.length; i++)
+                tile('tab$i', _items[i].active, _items[i].label, i == 0 ? const Color(0xFFD6457F) : tones[(i - 1) % tones.length], selected: i == _index),
+              const Divider(),
+              tile('att', Icons.summarize_rounded, 'Attendance reports', const Color(0xFF1FA463)),
+              tile('reports', Icons.description_rounded, 'Service & delivery reports', const Color(0xFF7B4FC9)),
+              tile('update', Icons.system_update_rounded, 'Check for updates (v$kAppVersion)', const Color(0xFF0E9AA7)),
+              tile('out', Icons.logout_rounded, 'Sign out', AppColors.danger),
+            ]),
+          ),
+        );
+      },
+    );
+    if (v == null || !mounted) return;
+    if (v.startsWith('tab')) {
+      go(int.parse(v.substring(3)));
+      return;
+    }
+    if (v == 'out') {
+      await _signOut();
+      return;
+    }
+    if (v == 'update') {
+      AppUpdate.checkNow(context);
+      return;
+    }
+    if (v == 'att') {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => AttendanceSheetScreen(me: widget.me, live: _live)));
+    }
+    if (v == 'reports') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReportsScreen(me: widget.me)));
+  }
+
   @override
-  Widget build(BuildContext context) => ServiceAlerts(me: widget.me, child: _shell(context));
+  Widget build(BuildContext context) => ServiceAlerts(
+        me: widget.me,
+        // Phone Back button: from any tab go to the Overview first.
+        child: PopScope(
+          canPop: _index == 0,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) go(0);
+          },
+          child: _shell(context),
+        ),
+      );
 
   Widget _shell(BuildContext context) {
     // Side rail on big screens (unfolded Galaxy Fold, tablets); labels beside icons when there is room.
@@ -78,7 +143,7 @@ class _AdminShellState extends State<AdminShell> {
     final wide = width >= 600;
     final extended = width >= 1000;
     final pages = [
-      OverviewTab(me: widget.me, live: _live, onNavigate: go),
+      HomeCards(me: widget.me, live: _live, onNavigate: go),
       LiveMapTab(me: widget.me, live: _live),
       TeamTab(me: widget.me, live: _live),
       SitesTab(me: widget.me, live: _live),
@@ -89,6 +154,12 @@ class _AdminShellState extends State<AdminShell> {
     final body = IndexedStack(index: _index, children: pages);
 
     final appBar = AppBar(
+      // Back to the Overview from any other tab.
+      leading: _index == 0
+          ? null
+          : IconButton(tooltip: 'Back to Overview', icon: const Icon(Icons.arrow_back_rounded), onPressed: () => go(0)),
+      automaticallyImplyLeading: false,
+      titleSpacing: _index == 0 ? null : 0,
       title: Row(children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(8),
@@ -98,6 +169,8 @@ class _AdminShellState extends State<AdminShell> {
         Text(_items[_index].label),
       ]),
       actions: [
+        if (_index != 0)
+          IconButton(tooltip: 'Home', icon: const Icon(Icons.home_rounded), onPressed: () => go(0)),
         ServiceJobsButton(me: widget.me),
         Padding(
           padding: const EdgeInsets.only(right: 4),
@@ -187,21 +260,66 @@ class _AdminShellState extends State<AdminShell> {
     return Scaffold(
       appBar: appBar,
       body: body,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: go,
-        height: 68,
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        indicatorColor: AppColors.accent,
-        // 7 tabs on a phone: show the label of the selected one only, so nothing gets squeezed.
-        labelBehavior: _items.length > 5
-            ? NavigationDestinationLabelBehavior.onlyShowSelected
-            : NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: _items
-            .map((e) => NavigationDestination(
-                icon: Icon(e.icon), selectedIcon: Icon(e.active), label: e.label))
-            .toList(),
+      // Simple bottom bar: Home · Menu (everything) · Back.
+      bottomNavigationBar: _BottomBar(
+        onHome: () => go(0),
+        onMenu: _openMenu,
+        onBack: () => go(0),
+        backEnabled: _index != 0,
+        homeSelected: _index == 0,
+      ),
+    );
+  }
+}
+
+
+/// Phone bottom bar with three big buttons.
+class _BottomBar extends StatelessWidget {
+  final VoidCallback onHome, onMenu, onBack;
+  final bool backEnabled, homeSelected;
+  const _BottomBar({required this.onHome, required this.onMenu, required this.onBack, required this.backEnabled, required this.homeSelected});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget btn(IconData ic, String label, VoidCallback? onTap, {bool on = false, Color color = AppColors.ink}) => Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: on ? color.withValues(alpha: 0.14) : Colors.transparent,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Icon(ic, size: 24, color: onTap == null ? AppColors.muted.withValues(alpha: 0.45) : color),
+                ),
+                const SizedBox(height: 2),
+                Text(label,
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+                        color: onTap == null ? AppColors.muted.withValues(alpha: 0.6) : color)),
+              ]),
+            ),
+          ),
+        );
+    return Material(
+      color: Colors.white,
+      elevation: 8,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+          child: Row(children: [
+            btn(Icons.home_rounded, 'Home', onHome, on: homeSelected, color: const Color(0xFF2E6BE6)),
+            btn(Icons.apps_rounded, 'Menu', onMenu, color: const Color(0xFF7B4FC9)),
+            btn(Icons.arrow_back_rounded, 'Back', backEnabled ? onBack : null, color: const Color(0xFF1FA463)),
+          ]),
+        ),
       ),
     );
   }

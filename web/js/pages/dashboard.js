@@ -50,6 +50,27 @@ export function mount(el, _params, { setHeader }) {
     </div>`;
   };
 
+  // Brief cards first; the full day view (to-do lists, alerts, approvals, team) opens below on request.
+  let fullOpen = false;
+  try { fullOpen = localStorage.getItem('dashFull') === '1'; } catch { /* */ }
+  const setFull = (v) => { fullOpen = v; try { localStorage.setItem('dashFull', v ? '1' : '0'); } catch { /* */ } };
+
+  // One colourful card: icon, title, key number, one line, optional footer line. Click → details page.
+  const TONES = {
+    blue: ['#2E6BE6', '#E6EEFF', '#1A3F8F'], red: ['#E5484D', '#FFE9EA', '#9E2329'], green: ['#1FA463', '#E2F7EC', '#13693F'],
+    teal: ['#0E9AA7', '#DFF6F8', '#09626B'], purple: ['#7B4FC9', '#F0E9FC', '#4B2D86'], orange: ['#F08C1A', '#FFF0DE', '#94520A'],
+    rose: ['#D6457F', '#FCE7F0', '#8C2452'], amber: ['#D9A10B', '#FFF6D9', '#7A5900'],
+  };
+  const bcard = ({ tone, ic, title, value, sub, href, act, valColor, subColor, foot }) => {
+    const [c, tint, ink] = TONES[tone];
+    return `<a class="bcard" ${act ? `href="javascript:void 0" data-act="${act}"` : `href="${href}"`} style="--bc:${c};--bt:${tint};--bi:${ink}">
+      <div class="bc-top"><span class="bc-ic">${icon(ic, 18, '#fff')}</span><b>${esc(title)}</b>${icon('chevron', 15)}</div>
+      <div class="bc-val" ${valColor ? `style="color:${valColor}"` : ''}>${esc(value)}</div>
+      <div class="bc-sub" ${subColor ? `style="color:${subColor};font-weight:600"` : ''}>${esc(sub)}</div>
+      ${foot ? `<div class="bc-foot"><span>${esc(foot[0])}</span><b ${foot[2] ? `style="color:${foot[2]}"` : ''}>${esc(foot[1])}</b></div>` : ''}
+    </a>`;
+  };
+
   el.innerHTML = `<div id="d-body"></div>`;
   const body = el.querySelector('#d-body');
 
@@ -130,6 +151,57 @@ export function mount(el, _params, { setHeader }) {
 
     const hr = new Date().getHours();
     const waiting = todo.reduce((a, t) => a + t[0], 0);
+
+    // ---- brief cards
+    const RED = '#E5484D';
+    const cards = [];
+    if (canSeeAccounts()) {
+      const P = cashPos;
+      const avail = P ? P.bal - P.toPay : null;
+      cards.push(bcard({ tone: 'blue', ic: 'wallet', title: 'Money', href: '#/accounts',
+        value: avail == null ? '…' : m2(avail), valColor: avail < 0 ? RED : '', sub: 'After commitments',
+        foot: P ? ['Cash', m2(P.cash)] : null }));
+    }
+    cards.push(bcard({ tone: 'red', ic: 'check', title: 'Actions', act: 'todo',
+      value: waiting ? `${waiting} waiting` : 'All clear', sub: waiting ? 'Approve or reject' : 'Nothing waiting', subColor: waiting ? '#9E2329' : '' }));
+    const notInN = count('notIn');
+    cards.push(bcard({ tone: 'green', ic: 'people', title: 'Workforce', href: '#/working',
+      value: `${count('onDuty') + extNow} online`, sub: `${count('onDuty')} staff · ${extNow} external`,
+      foot: notInN ? ['Not checked in', String(notInN)] : null }));
+    const located = store.activeEmployees.filter((u) => u.lastLocation);
+    const newest = located.map((u) => u.lastLocation.at).filter(Boolean).sort((a, b) => b - a)[0];
+    cards.push(bcard({ tone: 'teal', ic: 'pin', title: 'Live map', href: '#/map',
+      value: `${located.length} on map`, sub: newest ? `Newest ${timeAgo(newest)}` : 'Last updated positions' }));
+    const tripsDone = (store.tripsRecent || []).filter((t) => t.status === 'done' && !tripRejected(t) && t.date === dateKey(new Date()));
+    const tripSum = tripsDone.reduce((a, t) => a + tripCost(t), 0);
+    const toApprove = isAdmin() ? store.tripsToApprove.length : 0;
+    cards.push(bcard({ tone: 'purple', ic: 'car', title: 'Trips', href: '#/trips',
+      value: canSeeAccounts() ? m2(Math.round(tripSum * 100) / 100) : `${tripsDone.length} trips`,
+      sub: `Today · ${tripsDone.length} trip${tripsDone.length === 1 ? '' : 's'} · ${store.tripsActive.length} driving`,
+      foot: toApprove ? ['To approve', String(toApprove)] : null }));
+    const siteN = store.sites.filter((x) => x.active && x.approved !== false && x.status !== 'completed').length;
+    cards.push(bcard({ tone: 'orange', ic: 'site', title: 'Sites', href: '#/sites',
+      value: `${siteN} active`, sub: `${activeSites.size} with people today`,
+      foot: store.pendingSites.length ? ['New to approve', String(store.pendingSites.length)] : null }));
+    const exp = companyDocs.filter((d) => companyDueState(d.expiry) === 'expired').length;
+    const soon = companyDocs.filter((d) => companyDueState(d.expiry) === 'soon').length;
+    cards.push(bcard({ tone: 'rose', ic: 'doc', title: 'Documents', href: '#/company',
+      value: exp ? `${exp} expired` : soon ? `${soon} to renew` : 'All valid', valColor: exp ? RED : '',
+      sub: exp && soon ? `${soon} expire within 15 days` : `${companyDocs.length} company documents`, subColor: soon ? '#94520A' : '' }));
+    if (isAdmin()) {
+      const by = new Map();
+      for (const x of store.petty) { if (!by.has(x.employeeId)) by.set(x.employeeId, []); by.get(x.employeeId).push(x); }
+      const rows = [...by.entries()].map(([id, l]) => ({ name: store.user(id)?.name || l[0].employeeName, bal: pettySummary(l).balance }));
+      const minus = rows.filter((r) => r.bal < -0.009).sort((a, b) => a.bal - b.bal);
+      const low = rows.filter((r) => r.bal >= -0.009 && r.bal <= 50).sort((a, b) => a.bal - b.bal);
+      const n = minus.length + low.length, worst = [...minus, ...low][0];
+      cards.push(bcard({ tone: 'amber', ic: 'wallet', title: 'Petty cash', href: '#/petty',
+        value: n ? `${n} alert${n === 1 ? '' : 's'}` : 'All OK', valColor: n ? RED : '',
+        sub: n ? `${minus.length} in minus · ${low.length} near zero` : 'No one in minus or near zero', subColor: n ? '#9E2329' : '',
+        foot: worst ? [worst.name.split(' ')[0], m2(worst.bal), worst.bal < 0 ? RED : '#94520A'] : null }));
+    }
+    if (cards.length % 2) cards.push(bcard({ tone: 'blue', ic: 'people', title: 'Team', href: '#/employees',
+      value: `${store.activeEmployees.length} staff`, sub: `${store.workers.filter((w) => w.active).length} external workers` }));
     body.innerHTML = `
     <div class="hero">
       <div class="hero-txt">
@@ -143,7 +215,10 @@ export function mount(el, _params, { setHeader }) {
         <div><b>${activeProjects.length}</b><span>Active projects</span></div>
       </div>
     </div>
-    <div class="dash-sec"><h3>To do</h3><span class="small muted">${todo.length ? `${todo.reduce((a, t) => a + t[0], 0)} waiting` : ''}</span></div>
+    <div class="bcards">${cards.join('')}</div>
+    <div class="full-toggle"><button class="btn ghost" id="d-full">${icon(fullOpen ? 'chevron' : 'chevron', 15)} ${fullOpen ? 'Hide the full day view' : 'Show the full day view (to-do, alerts, approvals, team)'}</button></div>
+    ${fullOpen ? `
+    <div class="dash-sec" id="d-todo"><h3>To do</h3><span class="small muted">${todo.length ? `${todo.reduce((a, t) => a + t[0], 0)} waiting` : ''}</span></div>
     ${todo.length ? `<div class="todo-grid">${todo.map(([n, label, sub, href, color, ic]) => `<a class="todo" ${href.startsWith('#d-') ? `href="javascript:void 0" data-scroll="${href.slice(1)}"` : `href="${href}"`} style="--tc:${color}">
         <span class="todo-ic">${icon(ic, 18, color)}</span><span class="todo-n">${n}</span><span class="todo-t"><b>${label}</b><span>${esc(sub)}</span></span>${icon('chevron', 14)}</a>`).join('')}</div>`
       : `<div class="todo-clear">${icon('check', 18, '#2E9E6A')} <b>All clear</b> <span class="muted">— nothing waiting for you right now.</span></div>`}
@@ -230,10 +305,14 @@ export function mount(el, _params, { setHeader }) {
           </div>`).join('') : '<div class="empty">No updates yet</div>'}
         </div>
       </div>
-    </div>`;
+    </div>` : ''}`;
 
     wire();
-    drawChart();
+    body.querySelector('#d-full').onclick = () => { setFull(!fullOpen); draw(); };
+    body.querySelectorAll('[data-act="todo"]').forEach((a) => {
+      a.onclick = () => { if (!fullOpen) { setFull(true); draw(); } document.getElementById('d-todo')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    });
+    if (fullOpen) drawChart();
   }
 
   function statusLine(s) {

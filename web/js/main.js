@@ -147,11 +147,22 @@ function renderShell() {
         <button class="btn ghost icon menu-btn" id="menu">${icon('menu')}</button>
         <span class="pg-ic" id="page-ic"></span><div class="title"><h1 id="page-title"></h1><div class="muted" id="page-sub"></div></div>
         <div id="page-actions" class="row"></div>
+        <div class="nav-bh" id="nav-bh"><button class="btn ghost" id="nav-back" title="Back">← Back</button><a class="btn ghost" href="#/" title="Home">⌂ Home</a></div>
       </div>
       <div id="data-warn"></div>
       <div class="content" id="content"></div>
     </div>
+    <nav class="mbar" aria-label="Bottom menu">
+      <button class="h" id="mb-home"><span class="i">${icon('home', 22, 'currentColor')}</span>Home</button>
+      <button class="m" id="mb-menu"><span class="i">${icon('menu', 22, 'currentColor')}</span>Menu</button>
+      <button class="b" id="mb-back"><span class="i">${icon('back', 22, 'currentColor')}</span>Back</button>
+    </nav>
   </div>`;
+  const goBack = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };
+  document.getElementById('nav-back').onclick = goBack;
+  document.getElementById('mb-back').onclick = goBack;
+  document.getElementById('mb-home').onclick = () => { document.getElementById('sidebar').classList.remove('open'); location.hash = '#/'; };
+  document.getElementById('mb-menu').onclick = () => document.getElementById('sidebar').classList.toggle('open');
   document.getElementById('logout').onclick = async () => { await savedLogin.signedOut(); logout(); };
   document.getElementById('menu').onclick = () => document.getElementById('sidebar').classList.toggle('open');
   wireSearch();
@@ -281,6 +292,12 @@ function route() {
   renderNav();
   content.innerHTML = '';
   setHeader(entry.label);
+  // Back and Home on every page except the dashboard itself.
+  const home = entry.path === '';
+  document.getElementById('nav-bh')?.classList.toggle('on', !home);
+  document.getElementById('mb-home')?.classList.toggle('on', home);
+  const mbb = document.getElementById('mb-back');
+  if (mbb) mbb.disabled = home;
   const pic = document.getElementById('page-ic');
   if (pic) pic.innerHTML = navIcon(entry.icon);
   try {

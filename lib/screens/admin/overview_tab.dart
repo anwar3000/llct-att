@@ -14,11 +14,15 @@ import 'employee_detail_screen.dart';
 import 'live_map_tab.dart';
 import 'staff_status.dart';
 
+/// Which part of the full day view to show: everything, only things waiting for action, or only the team.
+enum OverviewSection { all, actions, team }
+
 class OverviewTab extends StatefulWidget {
   final AppUser me;
   final AdminLive live;
   final void Function(int tab) onNavigate;
-  const OverviewTab({super.key, required this.me, required this.live, required this.onNavigate});
+  final OverviewSection section;
+  const OverviewTab({super.key, required this.me, required this.live, required this.onNavigate, this.section = OverviewSection.all});
 
   @override
   State<OverviewTab> createState() => _OverviewTabState();
@@ -368,6 +372,11 @@ class _OverviewTabState extends State<OverviewTab> {
           ...live.open.map((s) => s.siteId),
         };
 
+        final all = widget.section == OverviewSection.all;
+        final showActions = all || widget.section == OverviewSection.actions;
+        final showTeam = all || widget.section == OverviewSection.team;
+        final nothingToDo = widget.section == OverviewSection.actions &&
+            forgotten.isEmpty && flaggedToday.isEmpty && live.alerts.isEmpty && live.pendingCount == 0;
         return LayoutBuilder(builder: (context, c) {
         // Big screens (unfolded Fold, tablets): live map + live lists on the right.
         final wide = c.maxWidth >= 700;
@@ -388,10 +397,12 @@ class _OverviewTabState extends State<OverviewTab> {
                     ),
                   ),
                 ),
-              if (widget.me.seesAccounts) _cashCard(),
-              if (widget.me.isAdmin) _travelCard(live),
-              _companyReminder(),
-              StatGrid(children: [
+              if (nothingToDo)
+                const Card(child: EmptyState(icon: Icons.task_alt, title: 'All clear', message: 'Nothing is waiting for approval.')),
+              if (all && widget.me.seesAccounts) _cashCard(),
+              if (all && widget.me.isAdmin) _travelCard(live),
+              if (all) _companyReminder(),
+              if (all) StatGrid(children: [
                 StatTile(
                   label: 'On duty now',
                   value: '${onDuty + extOn}',
@@ -439,14 +450,14 @@ class _OverviewTabState extends State<OverviewTab> {
                   sub: 'Outside site / fake GPS',
                 ),
               ]),
-              if (!wide && live.tripsToday.isNotEmpty) ...[
+              if (all && !wide && live.tripsToday.isNotEmpty) ...[
                 SectionTitle('Trips & rides today',
                     trailing: TextButton(onPressed: () => widget.onNavigate(4), child: const Text('All details'))),
                 _TripsCard(live),
               ],
 
               // ----------------------------------------------- attention
-              if (forgotten.isNotEmpty || flaggedToday.isNotEmpty || live.alerts.isNotEmpty) ...[
+              if (showActions && (forgotten.isNotEmpty || flaggedToday.isNotEmpty || live.alerts.isNotEmpty)) ...[
                 const SectionTitle('Needs attention'),
                 ...forgotten.map((s) => Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -515,7 +526,7 @@ class _OverviewTabState extends State<OverviewTab> {
               ],
 
               // ----------------------------------------------- approvals
-              if (live.pendingCount > 0) ...[
+              if (showActions && live.pendingCount > 0) ...[
                 SectionTitle('Approvals',
                     trailing: !widget.me.isAdmin
                         ? null
@@ -559,17 +570,17 @@ class _OverviewTabState extends State<OverviewTab> {
               ],
 
               // ----------------------------------------------- petty cash (admin)
-              if (widget.me.isAdmin && live.allPettyLoaded && live.allPetty.isNotEmpty) ...[
+              if (all && widget.me.isAdmin && live.allPettyLoaded && live.allPetty.isNotEmpty) ...[
                 SectionTitle('Petty cash',
                     trailing: TextButton(onPressed: () => widget.onNavigate(5), child: const Text('All petty'))),
                 _PettyCard(live, onOpen: () => widget.onNavigate(5)),
               ],
 
               // ----------------------------------------------- team today
-              SectionTitle('Team today · ${st.length} staff${ext.isEmpty ? '' : ' + ${ext.length} external'}',
+              if (showTeam) SectionTitle('Team today · ${st.length} staff${ext.isEmpty ? '' : ' + ${ext.length} external'}',
                   trailing: TextButton(
                       onPressed: () => widget.onNavigate(2), child: const Text('Manage team'))),
-              if (st.isEmpty && ext.isEmpty)
+              if (showTeam && st.isEmpty && ext.isEmpty)
                 const Card(
                   child: EmptyState(
                     icon: Icons.group_add_outlined,
@@ -577,11 +588,11 @@ class _OverviewTabState extends State<OverviewTab> {
                     message: 'Go to Team → Add employee to create staff logins.',
                   ),
                 )
-              else
+              else if (showTeam)
                 ..._teamBySite(st, live),
 
               // ----------------------------------------------- schedule coverage
-              if (live.schedules.isNotEmpty) ...[
+              if (showTeam && live.schedules.isNotEmpty) ...[
                 const SectionTitle("Today's schedule"),
                 Card(
                   child: Column(
@@ -615,7 +626,7 @@ class _OverviewTabState extends State<OverviewTab> {
               ],
 
               // ----------------------------------------------- site progress
-              if (live.sites.where((s) => s.active).isNotEmpty) ...[
+              if (all && live.sites.where((s) => s.active).isNotEmpty) ...[
                 SectionTitle('Site progress',
                     trailing: TextButton(
                         onPressed: () => widget.onNavigate(3), child: const Text('All sites'))),
@@ -659,10 +670,10 @@ class _OverviewTabState extends State<OverviewTab> {
               ],
 
               // ----------------------------------------------- updates
-              SectionTitle('Latest site updates',
+              if (all) SectionTitle('Latest site updates',
                   trailing: TextButton(
                       onPressed: () => widget.onNavigate(3), child: const Text('See all'))),
-              StreamView<List<SiteUpdate>>(
+              if (all) StreamView<List<SiteUpdate>>(
                 stream: _updates,
                 builder: (context, list) => list.isEmpty
                     ? const Card(
@@ -678,7 +689,7 @@ class _OverviewTabState extends State<OverviewTab> {
                       ),
               ),
         ];
-        if (!wide) {
+        if (!wide || !all) {
           return RefreshIndicator(
             onRefresh: () async {},
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: kids),
