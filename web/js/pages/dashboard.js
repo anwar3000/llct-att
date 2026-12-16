@@ -157,10 +157,11 @@ export function mount(el, _params, { setHeader }) {
     const cards = [];
     if (canSeeAccounts()) {
       const P = cashPos;
-      const avail = P ? P.bal - P.toPay : null;
+      // Accounts balance = cash + bank together; payments due shown below it.
       cards.push(bcard({ tone: 'blue', ic: 'wallet', title: 'Money', href: '#/accounts',
-        value: avail == null ? '…' : m2(avail), valColor: avail < 0 ? RED : '', sub: 'After commitments',
-        foot: P ? ['Cash', m2(P.cash)] : null }));
+        value: P ? m2(P.bal) : '…', valColor: P && P.bal < 0 ? RED : '', sub: P && !P.hasOpening ? 'Accounts balance · no opening balance' : 'Accounts balance',
+        subColor: P && !P.hasOpening ? '#94520A' : '',
+        foot: P ? ['After payments due', m2(P.bal - P.toPay), P.bal - P.toPay < 0 ? RED : ''] : null }));
     }
     cards.push(bcard({ tone: 'red', ic: 'check', title: 'Actions', act: 'todo',
       value: waiting ? `${waiting} waiting` : 'All clear', sub: waiting ? 'Approve or reject' : 'Nothing waiting', subColor: waiting ? '#9E2329' : '' }));

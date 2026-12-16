@@ -63,6 +63,33 @@ class _AdminShellState extends State<AdminShell> {
 
   void go(int i) => setState(() => _index = i.clamp(0, _items.length - 1));
 
+  // Screens opened on a phone live in this inner navigator (under the fixed bottom bar).
+  final _nav = GlobalKey<NavigatorState>();
+  late final _obs = _NavObserver(() {
+    if (mounted) setState(() {});
+  });
+  bool get _innerCanPop => _nav.currentState?.canPop() ?? false;
+  bool get _canBack => _innerCanPop || _index != 0;
+
+  void _home() {
+    _nav.currentState?.popUntil((r) => r.isFirst);
+    go(0);
+  }
+
+  void _back() {
+    if (_innerCanPop) {
+      _nav.currentState!.maybePop();
+    } else if (_index != 0) {
+      go(0);
+    }
+  }
+
+  /// Push a screen in the area above the bottom bar (phones) or normally (big screens).
+  void _push(Widget page) {
+    final n = _nav.currentState ?? Navigator.of(context);
+    n.push(MaterialPageRoute(builder: (_) => page));
+  }
+
   Future<void> _signOut() async {
     if (await confirm(context, 'Sign out', 'Sign out of the management dashboard?', ok: 'Sign out')) {
       await AuthService.signOut();
@@ -107,6 +134,7 @@ class _AdminShellState extends State<AdminShell> {
     );
     if (v == null || !mounted) return;
     if (v.startsWith('tab')) {
+      _nav.currentState?.popUntil((r) => r.isFirst);
       go(int.parse(v.substring(3)));
       return;
     }
@@ -119,9 +147,9 @@ class _AdminShellState extends State<AdminShell> {
       return;
     }
     if (v == 'att') {
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => AttendanceSheetScreen(me: widget.me, live: _live)));
+      _push(AttendanceSheetScreen(me: widget.me, live: _live));
     }
-    if (v == 'reports') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReportsScreen(me: widget.me)));
+    if (v == 'reports') _push(ReportsScreen(me: widget.me));
   }
 
   @override
@@ -129,9 +157,9 @@ class _AdminShellState extends State<AdminShell> {
         me: widget.me,
         // Phone Back button: from any tab go to the Overview first.
         child: PopScope(
-          canPop: _index == 0,
+          canPop: _index == 0 && !_innerCanPop,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) go(0);
+            if (!didPop) _back();
           },
           child: _shell(context),
         ),
@@ -257,16 +285,22 @@ class _AdminShellState extends State<AdminShell> {
         ]),
       );
     }
+    // Phones: every screen opens inside this area, so the Home · Menu · Back bar stays fixed at the bottom.
     return Scaffold(
-      appBar: appBar,
-      body: body,
-      // Simple bottom bar: Home · Menu (everything) · Back.
+      body: _ShellScope(
+        page: Scaffold(appBar: appBar, body: body),
+        child: Navigator(
+          key: _nav,
+          observers: [_obs],
+          onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => const _RootHolder()),
+        ),
+      ),
       bottomNavigationBar: _BottomBar(
-        onHome: () => go(0),
+        onHome: _home,
         onMenu: _openMenu,
-        onBack: () => go(0),
-        backEnabled: _index != 0,
-        homeSelected: _index == 0,
+        onBack: _back,
+        backEnabled: _canBack,
+        homeSelected: _index == 0 && !_innerCanPop,
       ),
     );
   }
@@ -323,4 +357,33 @@ class _BottomBar extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Root page of the phone's inner navigator: the shell's current tab with its top bar.
+class _RootHolder extends StatelessWidget {
+  const _RootHolder();
+  @override
+  Widget build(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()!.page;
+}
+
+/// Hands the shell's current page down into the inner navigator, so it rebuilds with the shell.
+class _ShellScope extends InheritedWidget {
+  final Widget page;
+  const _ShellScope({required this.page, required super.child});
+  @override
+  bool updateShouldNotify(_ShellScope old) => true;
+}
+
+/// Rebuilds the shell when screens open or close (to enable/disable Back).
+class _NavObserver extends NavigatorObserver {
+  final VoidCallback onChange;
+  _NavObserver(this.onChange);
+  void _later() => WidgetsBinding.instance.addPostFrameCallback((_) => onChange());
+  @override
+  void didPush(Route route, Route? previousRoute) => _later();
+  @override
+  void didPop(Route route, Route? previousRoute) => _later();
+  @override
+  void didRemove(Route route, Route? previousRoute) => _later();
 }

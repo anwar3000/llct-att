@@ -87,6 +87,8 @@ class HomeCards extends StatefulWidget {
 class _HomeCardsState extends State<HomeCards> {
   late Future<({double inc, double exp, int nIn, int nOut, double cash, double bank})> _pos = Db.acctPosition();
   late final Stream<List<PendingPay>> _pending = Db.pendingStream();
+  late final Future<({String date, double cash, double bank})> _opening = Db.acctOpening();
+  bool _noOpening = false;
   late final Stream<List<CompanyDoc>> _docs = Db.companyDocsStream();
 
   AppUser get me => widget.me;
@@ -106,6 +108,16 @@ class _HomeCardsState extends State<HomeCards> {
   }
 
   static String _m(double v) => '${v < 0 ? '−' : ''}${fmtMoney((v.abs() * 100).round() / 100)}';
+
+  @override
+  void initState() {
+    super.initState();
+    if (me.seesAccounts) {
+      _opening.then((o) {
+        if (mounted && o.date.isEmpty) setState(() => _noOpening = true);
+      }).catchError((_) {});
+    }
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -130,14 +142,15 @@ class _HomeCardsState extends State<HomeCards> {
                 padding: const EdgeInsets.fromLTRB(14, 6, 14, 28),
                 children: [
                   _greeting(),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   for (var i = 0; i < cards.length; i += cols)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: IntrinsicHeight(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: SizedBox(
+                        height: _Card.height,
                         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                           for (var j = 0; j < cols; j++) ...[
-                            if (j > 0) const SizedBox(width: 12),
+                            if (j > 0) const SizedBox(width: 10),
                             Expanded(child: i + j < cards.length ? cards[i + j] : const SizedBox()),
                           ],
                         ]),
@@ -163,9 +176,9 @@ class _HomeCardsState extends State<HomeCards> {
     final h = DateTime.now().hour;
     final hi = h < 12 ? 'Good morning' : (h < 17 ? 'Good afternoon' : 'Good evening');
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(18),
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -178,12 +191,12 @@ class _HomeCardsState extends State<HomeCards> {
             Text('$hi, ${me.name.split(' ').first}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 2),
+                style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 1),
             Text(fmtDate(DateTime.now()), style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 12.5)),
           ]),
         ),
-        const Icon(Icons.wb_sunny_rounded, color: Color(0xFFFFE08A), size: 30),
+        const Icon(Icons.wb_sunny_rounded, color: Color(0xFFFFE08A), size: 24),
       ]),
     );
   }
@@ -285,15 +298,18 @@ class _HomeCardsState extends State<HomeCards> {
             final p = snap.data;
             final open = (ps.data ?? const <PendingPay>[]).where((x) => x.isOpen);
             final toPay = open.where((x) => !x.isReceive).fold<double>(0, (a, x) => a + x.remaining);
-            final avail = p == null ? null : p.cash + p.bank - toPay;
+            // Accounts balance = cash + bank together (as on the Accounts page); payments due shown below it.
+            final bal = p == null ? null : p.cash + p.bank;
             return _Card(
               tone: _blue,
               icon: Icons.account_balance_wallet_rounded,
               title: 'Money',
-              value: avail == null ? '…' : _m(avail),
-              valueColor: (avail ?? 0) < 0 ? _red.main : null,
-              sub: 'After commitments',
-              foot: p == null ? null : ('Cash', _m(p.cash)),
+              value: bal == null ? '…' : _m(bal),
+              valueColor: (bal ?? 0) < 0 ? _red.main : null,
+              sub: _noOpening ? 'Accounts balance · no opening balance' : 'Accounts balance',
+              subColor: _noOpening ? _orange.ink : null,
+              foot: p == null ? null : ('After payments due', _m(bal! - toPay)),
+              footColor: p != null && bal! - toPay < 0 ? _red.main : null,
               onTap: () => _open('Money & accounts', AccountsTab(me: me, live: live)),
             );
           },
@@ -377,70 +393,68 @@ class _Card extends StatelessWidget {
     this.footColor,
   });
 
+  /// Every card is the same compact height.
+  static const height = 116.0;
+
   @override
   Widget build(BuildContext context) => Material(
         color: Colors.transparent,
         child: Ink(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(16),
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [tone.tint, Colors.white],
             ),
             border: Border.all(color: tone.main.withValues(alpha: 0.18)),
-            boxShadow: [BoxShadow(color: tone.main.withValues(alpha: 0.10), blurRadius: 14, offset: const Offset(0, 6))],
+            boxShadow: [BoxShadow(color: tone.main.withValues(alpha: 0.10), blurRadius: 10, offset: const Offset(0, 4))],
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(16),
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 12, 12),
+              padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Container(
-                    width: 34,
-                    height: 34,
+                    width: 28,
+                    height: 28,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(11),
+                      borderRadius: BorderRadius.circular(9),
                       gradient: LinearGradient(colors: [tone.main, Color.lerp(tone.main, Colors.black, 0.18)!]),
                     ),
-                    child: Icon(icon, color: Colors.white, size: 19),
+                    child: Icon(icon, color: Colors.white, size: 16),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: tone.ink)),
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: tone.ink)),
                   ),
-                  Icon(Icons.chevron_right_rounded, color: tone.main.withValues(alpha: 0.7), size: 20),
+                  Icon(Icons.chevron_right_rounded, color: tone.main.withValues(alpha: 0.7), size: 18),
                 ]),
-                const SizedBox(height: 14),
-                const Spacer(),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(value,
-                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.3, color: valueColor ?? AppColors.ink)),
-                ),
-                const SizedBox(height: 2),
-                Text(sub,
-                    maxLines: 2,
+                const SizedBox(height: 8),
+                Text(value,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: subColor ?? AppColors.muted, fontWeight: subColor == null ? FontWeight.w500 : FontWeight.w600)),
+                    style: TextStyle(fontSize: 19, height: 1.15, fontWeight: FontWeight.w800, letterSpacing: -0.3, color: valueColor ?? AppColors.ink)),
+                Text(sub,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: subColor ?? AppColors.muted, fontWeight: subColor == null ? FontWeight.w500 : FontWeight.w600)),
                 if (foot != null) ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: Divider(height: 1, color: tone.main.withValues(alpha: 0.18)),
-                  ),
+                  const Spacer(),
+                  Divider(height: 1, color: tone.main.withValues(alpha: 0.18)),
+                  const SizedBox(height: 5),
                   Row(children: [
                     Expanded(
                       child: Text(foot!.$1,
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
                     ),
                     Text(foot!.$2,
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: footColor ?? tone.ink)),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: footColor ?? tone.ink)),
                   ]),
                 ],
               ]),
