@@ -129,6 +129,7 @@ onAuthStateChanged(auth, async (user) => {
     if (!me) { loginError = 'Your login has no staff profile yet. Ask your manager.'; await logout(); return; }
     if (!me.active) { loginError = 'Your account is disabled. Contact management.'; await logout(); return; }
     if (me.role === 'docs') { location.href = 'portal.html'; return; }
+    if (me.role === 'supplier') { location.href = 'supplier.html'; return; }
     if (me.role === 'admin' || me.role === 'manager') {
       app.innerHTML = `<div class="st-login"><img src="img/logo.png" class="st-logo"><h1>Management login</h1>
         <p>This is the staff app. Open the management dashboard instead.</p>

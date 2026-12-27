@@ -17,7 +17,12 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function myDoc() { return /databases/$(database)/documents/users/$(request.auth.uid); }
     function me() { return get(myDoc()).data; }
-    function isActive() { return signedIn() && exists(myDoc()) && me().get('active', true) != false; }
+    // Suppliers (labour agencies like RANA) are NOT staff: they only get the grants marked isSupplier() below.
+    function isActive() { return signedIn() && exists(myDoc()) && me().get('active', true) != false && me().get('role', 'employee') != 'supplier'; }
+    // Supplier Portal login: sees only his own workers, their attendance, and his own account (payments / dues).
+    function isSupplier() { return signedIn() && exists(myDoc()) && me().get('active', true) != false && me().get('role', '') == 'supplier'; }
+    function supCompany() { return me().get('supplierCompany', '#none#'); }
+    function supPayee() { return me().get('supplierPayee', '#none#'); }
     function role() { return me().get('role', 'employee'); }
     function isAdmin() { return isActive() && role() == 'admin'; }
     function isManagement() { return isActive() && (role() == 'admin' || role() == 'manager'); }
@@ -145,7 +150,7 @@ service cloud.firestore {
 
     // Company accounts: income & expense entries and their receipt copies (admin only).
     match /acctEntries/{id} {
-      allow read: if isAdmin() || canAccounts();
+      allow read: if isAdmin() || canAccounts() || (isSupplier() && resource.data.party == supPayee());
       allow write: if isAdmin();
     }
     match /acctFiles/{id} {
@@ -167,7 +172,7 @@ service cloud.firestore {
     }
     // Pending payments: money still to pay / to receive, with due dates (projection on the Accounts page).
     match /acctPending/{id} {
-      allow read: if isAdmin() || canAccounts();
+      allow read: if isAdmin() || canAccounts() || (isSupplier() && resource.data.party == supPayee());
       allow write: if isAdmin();
     }
 
@@ -254,7 +259,7 @@ service cloud.firestore {
     // ------------------------------------------------- external workers (labour)
     // Registered by management. Staff only see name / company / trade / phone to pick them at check-in.
     match /extWorkers/{id} {
-      allow read: if isActive();
+      allow read: if isActive() || (isSupplier() && resource.data.company == supCompany());
       // Staff can add a worker who isn't on the list yet (management completes the documents later).
       allow create: if isManagement() || (isActive()
                       && request.resource.data.createdById == request.auth.uid
@@ -275,7 +280,7 @@ service cloud.firestore {
 
     // Worker attendance — follows the employee's check-in session.
     match /workerAttendance/{id} {
-      allow read: if isManagement() || owns();
+      allow read: if isManagement() || owns() || (isSupplier() && resource.data.company == supCompany());
       allow create: if isManagement() || (createsOwn() && request.resource.data.open == true);
       allow update: if isManagement() || (owns() && request.resource.data.employeeId == request.auth.uid
                       && onlyChanges(['checkOut', 'durationMin', 'open']));
@@ -356,6 +361,8 @@ service cloud.firestore {
     // Daily rate per external worker (accounts → admin only).
     match /workerRates/{workerId} {
       allow read, write: if isAdmin();
+      // A supplier may read the daily rate of his own workers, one at a time (for his account statement).
+      allow get: if isSupplier() && get(/databases/$(database)/documents/extWorkers/$(workerId)).data.get('company', '') == supCompany();
     }
 
     // ======================================================== LLCT Invoicing

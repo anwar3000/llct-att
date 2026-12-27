@@ -323,6 +323,7 @@ onAuthStateChanged(auth, async (user) => {
     }
     const viewer = me.active && (me.canViewAccounts === true || me.canEditAccounts === true || me.canPushBoq === true);
     if ((!['admin', 'manager'].includes(me.role) || !me.active) && !viewer) {
+      if (me.role === 'supplier') { location.href = 'supplier.html'; return; }
       loginError = me.role === 'docs' ? 'Document clerks use the Documents Portal: open portal.html on this site.' : 'This dashboard is for managers only. Staff should use the mobile app.';
       await logout();
       return;

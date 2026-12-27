@@ -115,6 +115,13 @@ class _ProfileGateState extends State<_ProfileGate> {
                 'Open https://anwar3000.github.io/llct-att/portal.html in a browser.',
           );
         }
+        if (user.role == 'supplier') {
+          return const _Blocked(
+            title: 'Supplier Portal login',
+            message: 'This login is for the LLCT Supplier Portal: your workers\' attendance and your account. '
+                'Open https://anwar3000.github.io/llct-att/supplier.html in a browser (phone or computer).',
+          );
+        }
         CurrentUser.me = user;
         if (user.isManagement) return AdminShell(me: user);
         // Driver (taxi) work profile gets its own trips app — no attendance check-in.

@@ -1,6 +1,6 @@
 import {
   store, isAdmin, staffStatuses, clearViolations, createStaff, updateUser, sessionsInRange, offDaysInRange, trackForDay,
-  sessionMinutes, sessionFlagged, closeSession, deleteSession, ROLE_LABEL, deleteEmployee, isShortDay, minDayMins, entryMinutes,
+  sessionMinutes, sessionFlagged, closeSession, deleteSession, ROLE_LABEL, deleteEmployee, isShortDay, minDayMins, entryMinutes, saveWorker,
 } from '../fb.js';
 import {
   esc, fromTz, EXT_COLOR, icon, avatar, pill, cap, fmtMins, fmtTime, fmtDate, fmtDay, fmtDateTime, fmtMoney, fmtDist, fmtMonth, timeAgo,
@@ -72,8 +72,8 @@ function list(el, { setHeader }) {
     ${staffMgr.length ? `<h2 class="mt2" style="margin-bottom:10px">Admins, managers & document clerks</h2>
     <div class="card"><div class="table-wrap"><table class="t"><tr><th>Name</th><th>Role</th><th>Login ID</th><th>Access</th><th></th></tr>
       ${staffMgr.map((u) => `<tr><td><a class="person" href="#/employees/${u.id}" style="color:inherit">${avatar(u.name, 30)}<span class="nm">${esc(u.name)}</span></a></td>
-        <td>${pill(ROLE_LABEL[u.role] || u.role, u.role === 'admin' ? 'purple' : u.role === 'docs' ? 'amber' : 'blue')}</td><td class="mono">${esc(u.loginId)}</td>
-        <td class="small muted">${u.role === 'admin' ? 'Everything incl. accounts & logins' : u.role === 'docs' ? 'Documents Portal only — changes need admin approval' : 'Everything except accounts'}${u.active ? '' : ' · <b style="color:#D64545">disabled</b>'}</td>
+        <td>${pill(ROLE_LABEL[u.role] || u.role, u.role === 'admin' ? 'purple' : u.role === 'docs' ? 'amber' : u.role === 'supplier' ? 'green' : 'blue')}</td><td class="mono">${esc(u.loginId)}</td>
+        <td class="small muted">${u.role === 'admin' ? 'Everything incl. accounts & logins' : u.role === 'docs' ? 'Documents Portal only — changes need admin approval' : u.role === 'supplier' ? `Supplier Portal only — workers of ${esc(u.supplierCompany || '?')}` : 'Everything except accounts'}${u.active ? '' : ' · <b style="color:#D64545">disabled</b>'}</td>
         <td class="right">${isAdmin() && u.id !== store.me.id ? `<button class="btn sm ghost" data-edit="${u.id}">${icon('edit', 14)} Edit</button>` : ''}</td></tr>`).join('')}
     </table></div></div>` : ''}
     ${inactive.length ? `<h2 class="mt2" style="margin-bottom:10px">Deactivated</h2>
@@ -107,7 +107,18 @@ export function editPerson(u) {
         <option value="employee" ${(!u || u.role === 'employee') ? 'selected' : ''}>Employee — uses the mobile app to check in</option>
         <option value="manager" ${u?.role === 'manager' ? 'selected' : ''}>Manager — sees everything except accounts</option>
         <option value="admin" ${u?.role === 'admin' ? 'selected' : ''}>Admin — full access incl. petty cash & logins</option>
-        <option value="docs" ${u?.role === 'docs' ? 'selected' : ''}>Document clerk — Documents Portal only (view / download IDs, send changes for approval)</option></select></label>
+        <option value="docs" ${u?.role === 'docs' ? 'selected' : ''}>Document clerk — Documents Portal only (view / download IDs, send changes for approval)</option>
+        <option value="supplier" ${u?.role === 'supplier' ? 'selected' : ''}>Supplier / labour agency (e.g. RANA) — Supplier Portal: his workers' attendance and his account only</option></select></label>
+      <div class="full" id="ef-sup" style="display:none;grid-template-columns:1fr 1fr;gap:12px;background:#e9f7ef;border-radius:10px;padding:10px 12px">
+        <label class="f"><span>His workers' company *</span><select name="supCompany"><option value="">— pick the company —</option>
+          ${[...new Set([...store.workers.map((w) => w.company).filter(Boolean), u?.supplierCompany].filter(Boolean))].sort().map((c) => `<option ${u?.supplierCompany === c ? 'selected' : ''}>${esc(c)}</option>`).join('') || '<option value="">— add a company on the workers first —</option>'}</select></label>
+        <label class="f"><span>Name used as “Paid to” in Accounts</span><input name="supPayee" value="${esc(u?.supplierPayee)}" placeholder="same as company"></label>
+        <div class="small muted" style="grid-column:1/-1">He opens <b>supplier.html</b> on this site and sees only workers of this company: days, hours and sites, the amount (days × each worker's daily rate), payments made to him (Accounts entries with this “Paid to” name), payments due and his balance. He can't see your staff, other workers, other accounts or anything else.</div>
+      </div>
+      <label class="f row full" id="ef-ext" style="gap:8px;align-items:flex-start;background:#fff4e2;border-radius:10px;padding:10px 12px">
+        <input type="checkbox" name="external" ${u?.external ? 'checked' : ''} style="margin-top:3px">
+        <span><b>External person — not company staff</b> (e.g. an outside driver like Basheer)<br><span class="small muted">Gets the app login but is shown as External.</span>
+        <select name="extLink" style="margin-top:6px;max-width:320px"><option value="">Not on the external workers list</option>${store.workers.filter((w) => w.active).map((w) => `<option value="${w.id}" ${u?.extWorkerId === w.id ? 'selected' : ''}>Same person as worker: ${esc(w.name)}${w.company ? ` (${esc(w.company)})` : ''}</option>`).join('')}</select></span></label>
       <label class="f full" id="ef-wp"><span>Work profile</span><select name="profile">
         <option value="staff" ${!u?.isDriver ? 'selected' : ''}>Staff — attendance app (check in, workers, updates, petty, taxi rides)</option>
         <option value="both" ${u?.isDriver && u?.driverCheckIn ? 'selected' : ''}>Staff + driver — check in / out and driver trips (staff can ride with him)</option>
@@ -144,14 +155,19 @@ export function editPerson(u) {
       const syncProfile = () => {
         const emp = f.role.value === 'employee', drv = emp && f.profile.value !== 'staff', only = emp && f.profile.value === 'driver';
         m.querySelector('#ef-wp').style.display = emp ? '' : 'none';
+        const sup = f.role.value === 'supplier';
+        m.querySelector('#ef-sup').style.display = sup ? 'grid' : 'none';
+        m.querySelector('#ef-ext').style.display = emp ? '' : 'none';
+        if (sup || f.role.value === 'docs') ['#ef-off', '#ef-ids', '#ef-boq', '#ef-acc'].forEach((x) => { m.querySelector(x).style.display = 'none'; });
         m.querySelector('#ef-drv').style.display = drv ? 'grid' : 'none';
         m.querySelector('#ef-drv-note').textContent = only
           ? 'Driver login opens the driver app: Start / Stop trip, GPS distance, rate and trip history. No attendance check-in.'
           : 'Uses the normal staff app (check in / out, workers, updates, petty) plus a Driver button for his own trips and charges. Staff can choose him for rides.';
-        m.querySelector('#ef-off').style.display = only ? 'none' : '';
-        m.querySelector('#ef-ids').style.display = f.role.value === 'admin' ? 'none' : '';
-        m.querySelector('#ef-boq').style.display = f.role.value === 'admin' ? 'none' : '';
-        m.querySelector('#ef-acc').style.display = f.role.value === 'admin' ? 'none' : '';
+        const plain = !['supplier', 'docs'].includes(f.role.value);
+        m.querySelector('#ef-off').style.display = only || !plain ? 'none' : '';
+        m.querySelector('#ef-ids').style.display = f.role.value === 'admin' || !plain ? 'none' : '';
+        m.querySelector('#ef-boq').style.display = f.role.value === 'admin' || !plain ? 'none' : '';
+        m.querySelector('#ef-acc').style.display = f.role.value === 'admin' || !plain ? 'none' : '';
       };
       f.role.addEventListener('change', syncProfile);
       f.profile.addEventListener('change', syncProfile);
@@ -176,17 +192,27 @@ export function editPerson(u) {
           canPushBoq: f.role.value !== 'admin' && f.canBoq.checked,
           canViewAccounts: f.role.value !== 'admin' && ['view', 'edit'].includes(f.accPerm.value),
           canEditAccounts: f.role.value !== 'admin' && f.accPerm.value === 'edit',
+          supplierCompany: f.role.value === 'supplier' ? f.supCompany.value : '',
+          supplierPayee: f.role.value === 'supplier' ? (f.supPayee.value.trim() || f.supCompany.value) : '',
+          external: f.role.value === 'employee' && f.external.checked,
+          extWorkerId: f.role.value === 'employee' && f.external.checked ? f.extLink.value : '',
         };
+        if (data.role === 'supplier') {
+          if (!data.supplierCompany) { err.textContent = 'Pick the company of his workers.'; return; }
+          Object.assign(data, { canViewIds: false, canPushBoq: false, canViewAccounts: false, canEditAccounts: false, isDriver: false, driverCheckIn: false });
+        }
         btn.disabled = true;
         try {
           if (editing) {
             await updateUser(u.id, { ...data, active: f.active.checked });
+            await linkWorker(u.id, data);
             toast('Saved');
           } else {
             const id = f.loginId.value.trim();
             if (!id || !/^[A-Za-z0-9._@-]+$/.test(id)) throw new Error('Login ID: use letters, numbers, dot, dash or underscore.');
             if ((f.password.value || '').length < 6) throw new Error('Password must be at least 6 characters.');
-            await createStaff({ loginId: id, password: f.password.value, ...data });
+            const uid = await createStaff({ loginId: id, password: f.password.value, ...data });
+            await linkWorker(uid, data);
             toast(`Login created: ${id}`);
           }
           close();
@@ -194,6 +220,12 @@ export function editPerson(u) {
       };
     },
   });
+}
+
+/** External driver with his own login: the worker record stops being a separate driver (no duplicate in the drivers list). */
+async function linkWorker(uid, data) {
+  if (!data.extWorkerId) return;
+  await saveWorker(data.extWorkerId, { userId: uid, ...(data.isDriver ? { isDriver: false, driverUserId: uid } : {}) });
 }
 
 function deletePersonDialog(u) {

@@ -521,7 +521,7 @@ class ServiceDesk {
 
   static Stream<List<AppUser>> staff() => _fs.collection('users').snapshots().map((q) => q.docs
       .map(AppUser.fromDoc)
-      .where((u) => u.active && u.role != 'docs')
+      .where((u) => u.active && u.role != 'docs' && u.role != 'supplier')
       .toList()
     ..sort((a, b) => a.name.compareTo(b.name)));
 

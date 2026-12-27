@@ -74,7 +74,7 @@ function start() {
 }
 
 const people = () => [
-  ...store.users.filter((u) => u.role !== 'docs').map(ownerFromUser),
+  ...store.users.filter((u) => u.role !== 'docs' && u.role !== 'supplier').map(ownerFromUser),
   ...store.workers.map(ownerFromWorker),
 ];
 const pendingFor = (id) => myRequests.find((r) => r.status === 'pending' && r.targetId === id);

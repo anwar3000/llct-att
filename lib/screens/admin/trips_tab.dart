@@ -127,6 +127,7 @@ class _TripsTabState extends State<TripsTab> {
   /// Whose account the trip's cost belongs to: the driver / transport provider for a ride, else the person.
   String _ownerId(Trip t) => t.isWithDriver && t.driverId.isNotEmpty ? t.driverId : t.employeeId;
   String _ownerName(Trip t) => t.isWithDriver && t.driverName.isNotEmpty ? t.driverName : t.employeeName;
+  static String _nameKey(String n) => n.trim().toLowerCase();
 
   /// Statement head: the driver / provider, Taxi or RTA.
   String _head(Trip t) => t.isTaxi ? (t.isRta ? 'RTA (metro / bus)' : 'Taxi') : _ownerName(t);
@@ -164,8 +165,8 @@ class _TripsTabState extends State<TripsTab> {
           status: t.isApproved ? 'Approved' : t.isRejected ? 'Rejected' : 'Unapproved',
         ),
     ];
-    final names = {for (final t in _trips) _ownerId(t): _ownerName(t)};
-    final who = _sel.isEmpty ? '' : ' - ${_sel.map((id) => names[id] ?? '').where((n) => n.isNotEmpty).join(', ')}';
+    final names = {for (final t in _trips) _nameKey(_ownerName(t)): _ownerName(t).trim()};
+    final who = _sel.isEmpty ? '' : ' - ${_sel.map((k) => names[k] ?? '').where((n) => n.isNotEmpty).join(', ')}';
     try {
       await runWithProgress(context, (set) => TripStatement.share(lines, title: 'Trips statement$who', period: _periodLabel()));
     } catch (e) {
@@ -254,17 +255,19 @@ class _TripsTabState extends State<TripsTab> {
 
   /// Drivers / transport providers (and anyone else with trips in the period) as chips; "All" by default.
   Widget _driverPicker() {
+    // Keyed by name, so a driver who later got his own login (new id) still shows once with all his trips.
     final owners = <String, String>{};
     for (final d in _drivers) {
-      if (d.id.isNotEmpty) owners[d.id] = d.name;
+      if (d.name.trim().isNotEmpty) owners[_nameKey(d.name)] = d.name.trim();
     }
     final driverIds = owners.keys.toSet();
     for (final t in _trips) {
-      owners.putIfAbsent(_ownerId(t), () => _ownerName(t));
+      owners.putIfAbsent(_nameKey(_ownerName(t)), () => _ownerName(t).trim());
     }
     final count = <String, int>{};
     for (final t in _trips) {
-      count[_ownerId(t)] = (count[_ownerId(t)] ?? 0) + 1;
+      final k = _nameKey(_ownerName(t));
+      count[k] = (count[k] ?? 0) + 1;
     }
     final ids = owners.keys.toList()
       ..sort((a, b) {
@@ -385,7 +388,7 @@ class _TripsTabState extends State<TripsTab> {
   Widget build(BuildContext context) {
     final list = _trips
         .where((t) => _kind.isEmpty || t.kind == _kind)
-        .where((t) => _sel.isEmpty || _sel.contains(_ownerId(t)))
+        .where((t) => _sel.isEmpty || _sel.contains(_nameKey(_ownerName(t))))
         .toList();
     final km = list.fold<double>(0, (a, t) => a + t.km);
     final cost = list.fold<double>(0, (a, t) => a + _costOf(t));

@@ -47,6 +47,10 @@ export function mapUser(d) {
     designation: m.designation || '',
     role: m.role || 'employee',
     active: m.active !== false,
+    // Supplier Portal (labour agency): company name on his workers, name used as 'Paid to' in Accounts, rate per hour.
+    supplierCompany: m.supplierCompany || '', supplierPayee: m.supplierPayee || '',
+    // External person (not company staff), e.g. an outside driver with an app login; linked worker record.
+    external: m.external === true, extWorkerId: m.extWorkerId || '',
     weeklyOffDays: Array.isArray(m.weeklyOffDays) ? m.weeklyOffDays.filter((x) => typeof x === 'number') : [],
     monthlyOffQuota: num(m.monthlyOffQuota, 4),
     createdAt: toDate(m.createdAt),
@@ -783,7 +787,7 @@ export const acctMode = () => (isAdmin() ? 'admin' : store.me?.canEditAccounts ?
 export const canPushBoq = () => isAdmin() || store.me?.canPushBoq === true;
 export const isLimited = () => !['admin', 'manager'].includes(store.me?.role);
 export const isManagerOrAdmin = () => ['admin', 'manager'].includes(store.me?.role);
-export const ROLE_LABEL = { admin: 'Admin', manager: 'Manager', employee: 'Employee', docs: 'Document clerk' };
+export const ROLE_LABEL = { admin: 'Admin', manager: 'Manager', employee: 'Employee', docs: 'Document clerk', supplier: 'Supplier' };
 
 // ------------------------------------------------------------------ live store
 // One set of listeners shared by every page. Pages subscribe with store.on().
